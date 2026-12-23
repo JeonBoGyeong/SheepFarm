@@ -44,6 +44,30 @@ public static class Ui
         return text;
     }
 
+    public static readonly Vector2 Center = new Vector2(0.5f, 0.5f);
+
+    /// 색깔 있는 글자 버튼
+    public static Image TextButton(string label, Transform parent, Color color, int fontSize, Action onClick, out Text text)
+    {
+        var image = Image("Button " + label, parent, "ui_panel", color);
+        Clickable(image, onClick);
+        text = Text("Label", image.transform, fontSize, TextAnchor.MiddleCenter, Art.Outline);
+        text.text = label;
+        Place(text.rectTransform, Center, Center, Vector2.zero, new Vector2(100f, fontSize + 10f));
+        return image;
+    }
+
+    /// 창 오른쪽 위의 닫기(X) 버튼
+    public static void CloseButton(RectTransform panel, Action onClick)
+    {
+        var close = Image("Close", panel, "icon_close", Color.white);
+        Place(close.rectTransform, Vector2.one, Center, new Vector2(-22f, -22f), new Vector2(84f, 84f));
+        Clickable(close, onClick);
+    }
+
+    public static bool Contains(RectTransform rt, Vector2 pixel)
+        => rt.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(rt, pixel, null);
+
     public static void Clickable(Image image, Action onClick)
     {
         image.raycastTarget = true;

@@ -12,7 +12,7 @@ PlayerSettings:
   resizableWindow: 1
   fullscreenMode: 3
   defaultScreenOrientation: 4
-  allowedAutorotateToPortrait: 1
+  allowedAutorotateToPortrait: 0
   allowedAutorotateToPortraitUpsideDown: 0
   allowedAutorotateToLandscapeRight: 1
   allowedAutorotateToLandscapeLeft: 1
@@ -21,4 +21,4 @@ PlayerSettings:
     Android: com.sheepfarm.mvp
     iPhone: com.sheepfarm.mvp
     Standalone: com.sheepfarm.mvp
-  activeInputHandler: 0
+  activeInputHandler: 1

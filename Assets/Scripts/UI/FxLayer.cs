@@ -116,7 +116,7 @@ public class FxLayer : MonoBehaviour
 
     void CoinFly(Vector2 fromUi, int gold, float delay)
     {
-        // 화면 비율이 도중에 바뀌어도 어색하지 않도록 월드 좌표로 기억
+        // 카메라가 도중에 움직여도 어색하지 않도록 월드 좌표로 기억
         var fromWorld = screen.UiToWorld(fromUi);
         float bend = UnityEngine.Random.Range(-160f, 160f);
         Play("coin", 78f, delay, 0.75f, (img, t) =>

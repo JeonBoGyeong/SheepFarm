@@ -12,6 +12,9 @@ public class Game : MonoBehaviour
     public Hud Hud { get; private set; }
     public FxLayer Fx { get; private set; }
     public Sfx Sfx { get; private set; }
+    public ShopPanel Shop { get; private set; }
+    public SeedTray Seeds { get; private set; }
+    public FieldInfo Info { get; private set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
@@ -19,9 +22,6 @@ public class Game : MonoBehaviour
         // Main 씬 또는 아직 저장하지 않은 빈 씬에서만 실행 (나중에 다른 씬을 만들어도 방해되지 않도록)
         string scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
         if (scene != "Main" && scene != "") return;
-#if !ENABLE_LEGACY_INPUT_MANAGER
-        Debug.LogError("[솜사탕 양 목장] 입력 설정을 바꿔야 합니다: Edit > Project Settings > Player > Other Settings > Active Input Handling 을 'Both' 로 바꾼 뒤 Unity를 다시 시작하세요.");
-#endif
         new GameObject("Game").AddComponent<Game>();
     }
 
@@ -29,7 +29,6 @@ public class Game : MonoBehaviour
     {
         I = this;
         Application.targetFrameRate = 60;
-        Input.multiTouchEnabled = false;
 
         Config = Resources.Load<GameConfig>("GameConfig");
         if (Config == null) Config = ScriptableObject.CreateInstance<GameConfig>();
@@ -45,14 +44,31 @@ public class Game : MonoBehaviour
         Fx.Init(Screen.Frame);
         Farm = gameObject.AddComponent<Farm>();
         Farm.Init();
+        // 창(팝업)은 연출보다 위에 보여야 하므로 나중에 만듦
+        Info = gameObject.AddComponent<FieldInfo>();
+        Info.Init();
+        Seeds = gameObject.AddComponent<SeedTray>();
+        Seeds.Init();
+        Shop = gameObject.AddComponent<ShopPanel>();
+        Shop.Init();
         gameObject.AddComponent<PointerController>();
 
-        State.LeveledUp += level =>
-        {
-            Hud.Toast($"레벨 {level} 달성!");
-            Sfx.Play(Sfx.Clip.Fanfare);
-        };
+        State.LeveledUp += OnLeveledUp;
     }
+
+    void OnLeveledUp(int level)
+    {
+        string message = $"레벨 {level} 달성!";
+        foreach (var crop in Config.crops)
+            if (crop.unlockLevel == level) message += $" 새 작물 '{crop.name}' 해금!";
+        Hud.Toast(message);
+        Seeds.Refresh();
+        Sfx.Play(Sfx.Clip.Fanfare);
+    }
+
+    /// 이 화면 좌표가 UI 위인지 (UI를 누를 때 뒤의 밭이 같이 반응하지 않도록)
+    public bool UiBlocks(Vector2 pixel)
+        => Shop.IsOpen || Hud.Blocks(pixel) || Seeds.Over(pixel) || Info.Over(pixel);
 
     /// 가이드 퀘스트 배너를 눌렀을 때
     public void OnQuestTapped()
@@ -61,15 +77,36 @@ public class Game : MonoBehaviour
         var kind = quest.Kind;
         if (!quest.Advance())
         {
-            // 아직 진행 중이면 어디를 봐야 하는지 알려 줌
-            Farm.Focus(kind == QuestKind.Harvest ? Farm.FieldsCenter : Farm.PastureCenter);
-            Hud.Toast(kind == QuestKind.Harvest ? "다 자란 밭을 손가락으로 쓱 훑어 보세요!"
-                : "작물을 수확하면 양이 먹고 동전을 뿜어요!");
+            ShowQuestHint(kind);
             return;
         }
         Sfx.Play(Sfx.Clip.Fanfare);
         Fx.CoinBurst(Fx.FromUi(Hud.QuestIcon), Config.questRewardGold, 8);
         if (kind == QuestKind.Gold) Fx.CrystalFly(Fx.FromUi(Hud.QuestIcon), Config.questRewardCrystal);
         State.AddExp(Config.questRewardExp);
+    }
+
+    /// 아직 진행 중인 퀘스트를 누르면 어디서 무엇을 해야 하는지 알려 줌
+    void ShowQuestHint(QuestKind kind)
+    {
+        switch (kind)
+        {
+            case QuestKind.Reclaim:
+                if (!Farm.Reclaiming) Shop.Open();
+                break;
+            case QuestKind.Plant:
+                Farm.Recenter();
+                var empty = Farm.Fields.Find(f => f.State == FieldState.Empty);
+                if (empty != null) Seeds.OpenPlant(empty);
+                break;
+            case QuestKind.Harvest:
+                Farm.Recenter();
+                Hud.Toast("다 자란 밭을 손가락으로 쓱 훑어 보세요!");
+                break;
+            default:
+                Farm.Recenter();
+                Hud.Toast("작물을 수확하면 양이 먹고 동전을 뿜어요!");
+                break;
+        }
     }
 }

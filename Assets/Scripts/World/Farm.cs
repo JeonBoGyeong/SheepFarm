@@ -1,106 +1,71 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-/// 목장 전체: 바닥, 소품, 밭 4칸, 양 2마리, 카메라 이동
+/// 목장 전체: 바닥, 소품, 밭, 양, 카메라 이동, 땅 개간
 public class Farm : MonoBehaviour
 {
-    /// 가로형/세로형에서 무엇을 어디에 둘지. 숫자를 바꾸면 배치가 바뀝니다. (화면 가운데가 0,0)
-    struct Arrangement
-    {
-        public Vector2 pasture, fields, barn, stall, treeA, treeB, lollipop;
-        public float pastureScale, fieldScale, propScale, balloonY;
-
-        public static Arrangement Lerp(Arrangement a, Arrangement b, float t) => new Arrangement
-        {
-            pasture = Vector2.Lerp(a.pasture, b.pasture, t),
-            fields = Vector2.Lerp(a.fields, b.fields, t),
-            barn = Vector2.Lerp(a.barn, b.barn, t),
-            stall = Vector2.Lerp(a.stall, b.stall, t),
-            treeA = Vector2.Lerp(a.treeA, b.treeA, t),
-            treeB = Vector2.Lerp(a.treeB, b.treeB, t),
-            lollipop = Vector2.Lerp(a.lollipop, b.lollipop, t),
-            pastureScale = Mathf.Lerp(a.pastureScale, b.pastureScale, t),
-            fieldScale = Mathf.Lerp(a.fieldScale, b.fieldScale, t),
-            propScale = Mathf.Lerp(a.propScale, b.propScale, t),
-            balloonY = Mathf.Lerp(a.balloonY, b.balloonY, t),
-        };
-    }
-
-    // 세로형: 위에서부터 건물 → 양 → 밭(엄지손가락이 닿는 아래쪽)
-    static readonly Arrangement Portrait = new Arrangement
-    {
-        pasture = new Vector2(0f, 1.1f), pastureScale = 1.15f,
-        fields = new Vector2(0f, -4.4f), fieldScale = 1.1f,
-        barn = new Vector2(-3.1f, 3.5f), stall = new Vector2(3.2f, 3.5f), propScale = 0.95f,
-        treeA = new Vector2(-4.5f, -2.7f), treeB = new Vector2(4.5f, -2.7f), lollipop = new Vector2(4.4f, -6.9f),
-        balloonY = 5.6f,
-    };
-
-    // 가로형: 왼쪽에 양, 오른쪽에 밭(오른손 엄지)
-    static readonly Arrangement Landscape = new Arrangement
-    {
-        pasture = new Vector2(-4.5f, -0.8f), pastureScale = 1.08f,
-        fields = new Vector2(4.9f, -1.0f), fieldScale = 1f,
-        barn = new Vector2(-7.7f, 1.1f), stall = new Vector2(0.6f, 1.3f), propScale = 0.75f,
-        treeA = new Vector2(8.8f, 1.1f), treeB = new Vector2(2.7f, 1.5f), lollipop = new Vector2(0.25f, -3.5f),
-        balloonY = 2.4f,
-    };
+    // ---- 배치. 숫자를 바꾸면 위치가 바뀝니다. (화면 가운데가 0,0 / 왼쪽에 양, 오른쪽에 밭)
+    static readonly Vector2 Pasture = new Vector2(-4.75f, -0.8f);
+    const float PastureScale = 1.05f;
+    static readonly Vector2 FieldArea = new Vector2(4.75f, -0.95f);
+    public const float FieldScale = 0.7f;
+    const int Rows = 3; // 밭은 Rows × Rows 칸
+    const float PropScale = 0.75f;
+    public const float BalloonY = 2.4f;
 
     public readonly List<Field> Fields = new List<Field>();
     public readonly List<Sheep> Flock = new List<Sheep>();
     public SkyBalloon Balloon { get; private set; }
 
-    public Vector2 FieldsCenter => target.fields;
-    public Vector2 PastureCenter => target.pasture;
-    public float FieldScale => now.fieldScale;
-    public float BalloonY => now.balloonY;
-
     ScreenLayout screen;
-    Arrangement now, from, target;
-    float moveTime = 1f;
-    Transform pasture, barn, stall, treeA, treeB, lollipop;
-    Vector2 pan, panTarget;
-    bool focusing;
+    Vector2 pan;
+    bool recentering;
 
     public void Init()
     {
         screen = Game.I.Screen;
         BuildGround();
 
-        pasture = NewSprite("Pasture", transform, "pasture", -3500).transform;
-        barn = NewSprite("Barn", transform, "barn", 0).transform;
-        stall = NewSprite("Stall", transform, "stall", 0).transform;
-        treeA = NewSprite("Tree A", transform, "tree", 0).transform;
-        treeB = NewSprite("Tree B", transform, "tree", 0).transform;
-        lollipop = NewSprite("Lollipop", transform, "lollipop", 0).transform;
+        var pasture = NewSprite("Pasture", transform, "pasture", -3500).transform;
+        pasture.localPosition = Pasture + new Vector2(0f, 0.15f) * PastureScale;
+        pasture.localScale = Vector3.one * PastureScale;
+        AddProp("barn", new Vector2(-7.9f, 1.1f));
+        AddProp("stall", new Vector2(0.5f, 1.4f));
+        AddProp("tree", new Vector2(2.5f, 1.5f));
+        AddProp("tree", new Vector2(8.7f, 1.0f));
+        AddProp("lollipop", new Vector2(0.2f, -3.6f));
 
-        string[] crops = { "crop_strawberry", "crop_vanilla", "crop_choco", "crop_soda" };
-        for (int i = 0; i < 4; i++)
-        {
-            var field = NewChild("Field " + (i + 1), transform).AddComponent<Field>();
-            field.Init(crops[i], i);
-            Fields.Add(field);
-        }
+        BuildFields();
 
         AddSheep("sheep_milk", new Vector2(-0.35f, 0.05f));
         AddSheep("sheep_choco", new Vector2(0.35f, -0.05f));
 
         Balloon = NewChild("Balloon", transform).AddComponent<SkyBalloon>();
-        Balloon.Init(this);
-
-        now = target = from = CurrentArrangement();
-        screen.Changed += OnScreenChanged;
-        Apply();
+        Balloon.Init();
+        MoveCamera();
     }
 
-    Arrangement CurrentArrangement() => screen.Mode == ViewMode.Portrait ? Portrait : Landscape;
-
-    void OnScreenChanged()
+    void AddProp(string sprite, Vector2 position)
     {
-        from = now;
-        target = CurrentArrangement();
-        moveTime = 0f;
-        Focus(Vector2.zero);
+        var prop = NewSprite(sprite, transform, sprite, OrderFor(position.y)).transform;
+        prop.localPosition = position;
+        prop.localScale = Vector3.one * PropScale;
+    }
+
+    /// 마름모 칸을 Rows × Rows 로 깔기. 처음에는 모두 황무지
+    void BuildFields()
+    {
+        for (int row = 0; row < Rows; row++)
+        for (int col = 0; col < Rows; col++)
+        {
+            int depth = row + col;
+            var field = NewChild($"Field {row * Rows + col + 1}", transform).AddComponent<Field>();
+            var offset = new Vector2((col - row) * 2.18f, (Rows - 1 - depth) * 1.09f);
+            field.transform.localPosition = FieldArea + offset * FieldScale;
+            field.transform.localScale = Vector3.one * FieldScale;
+            field.Init(depth);
+            Fields.Add(field);
+        }
     }
 
     void AddSheep(string sprite, Vector2 spot)
@@ -128,51 +93,71 @@ public class Farm : MonoBehaviour
 
     void Update()
     {
-        if (moveTime < 1f)
+        if (recentering)
         {
-            moveTime = Mathf.Min(1f, moveTime + Time.deltaTime / 0.4f);
-            now = Arrangement.Lerp(from, target, Ease.InOut(moveTime));
+            pan = Vector2.Lerp(pan, Vector2.zero, 1f - Mathf.Exp(-10f * Time.deltaTime));
+            if (pan.sqrMagnitude < 0.0001f) recentering = false;
         }
-        if (focusing)
-        {
-            pan = Vector2.Lerp(pan, panTarget, 1f - Mathf.Exp(-10f * Time.deltaTime));
-            if ((pan - panTarget).sqrMagnitude < 0.0001f) focusing = false;
-        }
-        Apply();
+        MoveCamera();
     }
 
-    void Apply()
+    void MoveCamera()
+        => screen.Cam.transform.position = new Vector3(pan.x, pan.y - Game.I.Hud.PlayAreaOffset / ScreenLayout.UiPerWorld, -10f);
+
+    // ---------------------------------------------------------------- 밭 & 개간
+
+    /// 개간할 땅을 고르는 중인지
+    public bool Reclaiming { get; private set; }
+    public int OwnedFields => Fields.FindAll(f => f.State != FieldState.Wild).Count;
+
+    /// 다음 땅의 가격. 모두 개간했으면 -1
+    public int NextLandPrice
     {
-        pasture.localPosition = now.pasture + new Vector2(0f, 0.15f) * now.pastureScale;
-        pasture.localScale = Vector3.one * now.pastureScale;
-        Prop(barn, now.barn);
-        Prop(stall, now.stall);
-        Prop(treeA, now.treeA);
-        Prop(treeB, now.treeB);
-        Prop(lollipop, now.lollipop);
-
-        // 밭 4칸을 마름모 모양(위·왼쪽·오른쪽·아래)으로 배치
-        Vector2[] spots = { new Vector2(0f, 1.09f), new Vector2(-2.18f, 0f), new Vector2(2.18f, 0f), new Vector2(0f, -1.09f) };
-        for (int i = 0; i < Fields.Count; i++)
+        get
         {
-            Fields[i].transform.localPosition = now.fields + spots[i] * now.fieldScale;
-            Fields[i].transform.localScale = Vector3.one * now.fieldScale;
+            var prices = Game.I.Config.landPrices;
+            int owned = OwnedFields;
+            if (owned >= Fields.Count) return -1;
+            // 가격표가 밭 개수보다 짧으면 마지막 가격을 계속 사용
+            return prices.Length == 0 ? 0 : prices[Mathf.Min(owned, prices.Length - 1)];
         }
-
-        var cam = screen.Cam.transform;
-        cam.position = new Vector3(pan.x, pan.y - Game.I.Hud.PlayAreaOffset / ScreenLayout.UiPerWorld, -10f);
     }
 
-    void Prop(Transform prop, Vector2 position)
+    public void StartReclaim()
     {
-        prop.localPosition = position;
-        prop.localScale = Vector3.one * now.propScale;
-        prop.GetComponent<SpriteRenderer>().sortingOrder = OrderFor(position.y);
+        Reclaiming = true;
+        Recenter();
+        Game.I.Hud.ShowReclaimGuide(true);
     }
 
-    /// 목초지 안쪽 좌표(-1~1 마름모) → 월드 좌표. 화면 비율이 바뀌어도 양이 목초지 안에 있게 됩니다.
+    public void StopReclaim()
+    {
+        Reclaiming = false;
+        Game.I.Hud.ShowReclaimGuide(false);
+    }
+
+    /// 고른 땅을 개간. 골드는 이때 빠져나가고, 이어서 무엇을 심을지 물어봄
+    public void ReclaimField(Field field)
+    {
+        int price = NextLandPrice;
+        StopReclaim();
+        if (price < 0 || !Game.I.State.TrySpend(price)) return;
+        field.Reclaim();
+        Game.I.Seeds.OpenPlant(field);
+    }
+
+    public Field FieldAt(Vector2 world)
+    {
+        foreach (var field in Fields)
+            if (field.Contains(world, 1f)) return field;
+        return null;
+    }
+
+    // ---------------------------------------------------------------- 양
+
+    /// 목초지 안쪽 좌표(-1~1 마름모) → 월드 좌표
     public Vector2 PasturePoint(Vector2 spot)
-        => now.pasture + new Vector2(spot.x * 4.1f, spot.y * 2.05f) * now.pastureScale;
+        => Pasture + new Vector2(spot.x * 4.1f, spot.y * 2.05f) * PastureScale;
 
     /// 가장 배고픈 양 (지금 날아가고 있는 먹이까지 계산)
     public Sheep HungriestSheep()
@@ -187,17 +172,13 @@ public class Farm : MonoBehaviour
 
     public void Pan(Vector2 worldDelta)
     {
-        focusing = false;
+        recentering = false;
         pan -= worldDelta;
         pan = new Vector2(Mathf.Clamp(pan.x, -2.5f, 2.5f), Mathf.Clamp(pan.y, -2.5f, 2.5f));
     }
 
-    /// 해당 위치가 잘 보이도록 카메라를 살짝 이동
-    public void Focus(Vector2 world)
-    {
-        panTarget = Vector2.ClampMagnitude(world * 0.3f, 1.5f);
-        focusing = true;
-    }
+    /// 카메라를 목장 전체가 보이는 원래 위치로 되돌림
+    public void Recenter() => recentering = true;
 
     // ---------------------------------------------------------------- 도우미
 

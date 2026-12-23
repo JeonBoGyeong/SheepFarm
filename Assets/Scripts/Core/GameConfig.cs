@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 /// 게임 밸런스 수치 모음.
@@ -5,13 +6,24 @@ using UnityEngine;
 [CreateAssetMenu(menuName = "솜사탕 양 목장/게임 설정", fileName = "GameConfig")]
 public class GameConfig : ScriptableObject
 {
+    [Header("작물 목록 (씨앗 선택창에 이 순서대로 나옵니다)")]
+    public CropData[] crops =
+    {
+        new CropData("딸기", "crop_strawberry", 5f, 50f, 1),
+        new CropData("바닐라꽃", "crop_vanilla", 10f, 80f, 2),
+        new CropData("초코콩", "crop_choco", 20f, 130f, 3),
+        new CropData("소다베리", "crop_soda", 30f, 180f, 4),
+    };
+
     [Header("밭")]
-    [Tooltip("작물이 다 자라는 데 걸리는 시간(초)")]
-    public float growSeconds = 5f;
+    [Tooltip("켜면 수확한 뒤 같은 작물이 자동으로 다시 심어집니다. 끄면 매번 빈 밭이 되어 직접 심어야 합니다")]
+    public bool autoReplant = true;
+    [Tooltip("땅 개간 가격. 첫 번째 칸부터 순서대로 (밭은 최대 9칸)")]
+    public int[] landPrices = { 50, 100, 150, 250, 400, 600, 850, 1150, 1500 };
+    [Tooltip("처음 시작할 때 가진 골드. 첫 번째 땅 가격보다 크거나 같아야 합니다")]
+    public int startGold = 100;
 
     [Header("양")]
-    [Tooltip("밭 한 칸을 수확했을 때 양의 배고픔 게이지가 차는 양 (100이면 배부름)")]
-    public float foodPerField = 50f;
     [Tooltip("양이 걸어 다니는 속도")]
     public float sheepSpeed = 0.9f;
     [Tooltip("먹은 직후 몸이 부푸는 배율")]
@@ -49,4 +61,38 @@ public class GameConfig : ScriptableObject
     public float balloonCrossSeconds = 10f;
     [Tooltip("열기구를 터치했을 때 받는 골드")]
     public int balloonGold = 50;
+}
+
+[Serializable]
+public class CropData
+{
+    [Tooltip("화면에 보이는 이름")]
+    public string name;
+    [Tooltip("Assets/Resources/Art 폴더의 그림 파일 이름")]
+    public string sprite;
+    [Tooltip("다 자라는 데 걸리는 시간(초)")]
+    public float growSeconds;
+    [Tooltip("밭 한 칸을 수확했을 때 양의 배고픔 게이지가 차는 양 (100이면 배부름)")]
+    public float food;
+    [Tooltip("이 작물을 심을 수 있게 되는 레벨")]
+    public int unlockLevel;
+
+    public CropData() { }
+
+    public CropData(string name, string sprite, float growSeconds, float food, int unlockLevel)
+    {
+        this.name = name;
+        this.sprite = sprite;
+        this.growSeconds = growSeconds;
+        this.food = food;
+        this.unlockLevel = unlockLevel;
+    }
+
+    /// "45초", "3분 20초"
+    public static string TimeText(float seconds)
+    {
+        int total = Mathf.Max(0, Mathf.CeilToInt(seconds));
+        if (total < 60) return $"{total}초";
+        return total % 60 == 0 ? $"{total / 60}분" : $"{total / 60}분 {total % 60}초";
+    }
 }

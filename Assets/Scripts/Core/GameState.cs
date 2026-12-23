@@ -17,6 +17,7 @@ public class GameState
     public GameState(GameConfig config)
     {
         this.config = config;
+        Gold = config.startGold;
         Quest = new QuestTracker(config);
     }
 
@@ -24,6 +25,14 @@ public class GameState
     {
         Gold += amount;
         Quest.Report(QuestKind.Gold, amount);
+    }
+
+    /// 골드가 충분하면 쓰고 true, 모자라면 아무 일도 하지 않고 false
+    public bool TrySpend(int amount)
+    {
+        if (Gold < amount) return false;
+        Gold -= amount;
+        return true;
     }
 
     public void AddCrystal(int amount) => Crystal += amount;
@@ -40,17 +49,23 @@ public class GameState
     }
 }
 
-public enum QuestKind { Harvest, Feed, Gold }
+public enum QuestKind { Reclaim, Plant, Harvest, Feed, Gold }
 
-/// 항상 1개의 목표만 보여 주는 가이드 퀘스트. 수확 → 급여 → 골드 순서로 무한 반복합니다.
+/// 항상 1개의 목표만 보여 주는 가이드 퀘스트.
+/// 처음에는 개간 → 심기를 안내하고, 그 뒤로는 수확 → 급여 → 골드를 무한 반복합니다.
 public class QuestTracker
 {
-    public QuestKind Kind { get; private set; } = QuestKind.Harvest;
-    public int Progress { get; private set; }
+    public QuestKind Kind { get; private set; } = QuestKind.Reclaim;
     public int Loop { get; private set; }
     public bool Done => Progress >= Target;
 
+    // 안내용 퀘스트는 순서보다 먼저 해 버려도 인정 (안 그러면 진행이 막힐 수 있음)
+    bool IsTutorial => Kind == QuestKind.Reclaim || Kind == QuestKind.Plant;
+    public int Progress => Math.Min(Target, IsTutorial ? totals[(int)Kind] : progress);
+
     readonly GameConfig config;
+    readonly int[] totals = new int[5];
+    int progress;
 
     public QuestTracker(GameConfig config) { this.config = config; }
 
@@ -64,7 +79,8 @@ public class QuestTracker
             {
                 case QuestKind.Harvest: return Math.Max(1, config.questHarvest * step);
                 case QuestKind.Feed: return Math.Max(1, config.questFeed * step);
-                default: return Math.Max(1, config.questGold * step);
+                case QuestKind.Gold: return Math.Max(1, config.questGold * step);
+                default: return 1;
             }
         }
     }
@@ -75,6 +91,8 @@ public class QuestTracker
         {
             switch (Kind)
             {
+                case QuestKind.Reclaim: return "상점에서 땅 개간하기";
+                case QuestKind.Plant: return "빈 밭에 작물 심기";
                 case QuestKind.Harvest: return $"작물 {Target}회 수확하기";
                 case QuestKind.Feed: return $"양에게 밥 {Target}회 주기";
                 default: return $"골드 {Target} 모으기";
@@ -82,16 +100,32 @@ public class QuestTracker
         }
     }
 
+    public string Icon
+    {
+        get
+        {
+            switch (Kind)
+            {
+                case QuestKind.Reclaim: return "icon_shovel";
+                case QuestKind.Plant: return "sprout";
+                case QuestKind.Harvest: return "crop_strawberry";
+                case QuestKind.Feed: return "heart";
+                default: return "coin";
+            }
+        }
+    }
+
     public void Report(QuestKind kind, int amount)
     {
-        if (kind == Kind) Progress = Math.Min(Target, Progress + amount);
+        totals[(int)kind] += amount;
+        if (kind == Kind) progress += amount;
     }
 
     /// 완료된 퀘스트를 닫고 다음 목표로 넘어갑니다. 완료 전이면 false.
     public bool Advance()
     {
         if (!Done) return false;
-        Progress = 0;
+        progress = 0;
         if (Kind == QuestKind.Gold) { Kind = QuestKind.Harvest; Loop++; }
         else Kind++;
         return true;

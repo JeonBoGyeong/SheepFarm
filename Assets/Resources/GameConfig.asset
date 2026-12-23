@@ -12,8 +12,30 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 168031bcc61af2603b69ca033a71e3d9, type: 3}
   m_Name: GameConfig
   m_EditorClassIdentifier: 
-  growSeconds: 5
-  foodPerField: 50
+  crops:
+  - name: "\uB538\uAE30"
+    sprite: crop_strawberry
+    growSeconds: 5
+    food: 50
+    unlockLevel: 1
+  - name: "\uBC14\uB2D0\uB77C\uAF43"
+    sprite: crop_vanilla
+    growSeconds: 10
+    food: 80
+    unlockLevel: 2
+  - name: "\uCD08\uCF54\uCF69"
+    sprite: crop_choco
+    growSeconds: 20
+    food: 130
+    unlockLevel: 3
+  - name: "\uC18C\uB2E4\uBCA0\uB9AC"
+    sprite: crop_soda
+    growSeconds: 30
+    food: 180
+    unlockLevel: 4
+  autoReplant: 1
+  landPrices: 320000006400000096000000fa0000009001000058020000520300007e040000dc050000
+  startGold: 100
   sheepSpeed: 0.9
   eatPuffScale: 1.2
   puffsPerShake: 6

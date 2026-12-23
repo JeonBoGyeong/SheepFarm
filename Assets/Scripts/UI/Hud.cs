@@ -1,12 +1,13 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
-/// 상단 재화 바, 가이드 퀘스트 배너, 하단 5탭, 토스트 메시지, 가로/세로 전환 버튼
+/// 상단 재화 바, 가이드 퀘스트 배너, 하단 5탭, 토스트 메시지, 개간 안내
 public class Hud : MonoBehaviour
 {
-    // 세로형 / 가로형에서 월드가 UI에 가려지지 않도록 비워 두는 높이 (UI 단위)
-    const float TopBarHeight = 130f, Gap = 14f, TabHeight = 140f, QuestHeight = 130f;
+    // UI가 차지하는 높이와 간격 (UI 단위)
+    public const float TopBarHeight = 130f, Gap = 14f, BottomHeight = 140f;
 
     public RectTransform GoldIcon { get; private set; }
     public RectTransform CrystalIcon { get; private set; }
@@ -21,8 +22,7 @@ public class Hud : MonoBehaviour
     UiBar expBar, questBar;
     Image toastPanel;
     readonly RectTransform[] tabs = new RectTransform[5];
-    Image portraitButton, landscapeButton;
-    Text portraitLabel, landscapeLabel;
+    RectTransform reclaimGuide;
 
     float shownGold, goldPop, crystalPop, toastTime;
 
@@ -30,32 +30,26 @@ public class Hud : MonoBehaviour
     static readonly Color QuestDone = new Color(0.62f, 0.9f, 0.5f);
 
     /// 월드 중심이 화면 중심보다 얼마나 위에 있어야 하는지 (위·아래 UI 높이 차이)
-    public float PlayAreaOffset
-    {
-        get
-        {
-            float bottom = screen.Mode == ViewMode.Portrait ? TabHeight + QuestHeight + Gap * 2f : TabHeight + Gap;
-            return (bottom - TopBarHeight - Gap) / 2f;
-        }
-    }
+    public float PlayAreaOffset => (BottomHeight - TopBarHeight) / 2f;
 
     public void Init()
     {
         screen = Game.I.Screen;
         state = Game.I.State;
+        shownGold = state.Gold;
 
         if (EventSystem.current == null)
         {
             var es = new GameObject("EventSystem");
             es.AddComponent<EventSystem>();
-            es.AddComponent<StandaloneInputModule>();
+            es.AddComponent<InputSystemUIInputModule>();
         }
 
         BuildTopBar();
         BuildQuest();
         BuildTabs();
         BuildToast();
-        BuildDebugBar();
+        BuildReclaimGuide();
 
         screen.Changed += Layout;
         Layout();
@@ -134,9 +128,10 @@ public class Hud : MonoBehaviour
         for (int i = 0; i < 5; i++)
         {
             bool home = i == 2;
+            int index = i;
             string label = names[i];
             var tab = Ui.Image("Tab " + label, tabBar, "ui_fill", home ? new Color(1f, 0.8f, 0.86f) : new Color(1f, 1f, 1f, 0f));
-            Ui.Clickable(tab, () => { if (home) Game.I.Farm.Focus(Vector2.zero); else ComingSoon(label); });
+            Ui.Clickable(tab, () => OnTab(index));
             tabs[i] = tab.rectTransform;
             var icon = Ui.Image("Icon", tab.transform, icons[i], Color.white);
             Ui.Place(icon.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 17f), new Vector2(72f, 72f));
@@ -154,78 +149,64 @@ public class Hud : MonoBehaviour
         toastPanel.gameObject.SetActive(false);
     }
 
-    void BuildDebugBar()
+    void BuildReclaimGuide()
     {
-        portraitButton = Ui.Image("Portrait Button", screen.DebugBar, "ui_fill", Color.white);
-        portraitLabel = Ui.Text("Label", portraitButton.transform, 30, TextAnchor.MiddleCenter, Color.white);
-        portraitLabel.text = "세로형 9:16 보기";
-        Ui.Clickable(portraitButton, () => screen.SetMode(ViewMode.Portrait));
-
-        landscapeButton = Ui.Image("Landscape Button", screen.DebugBar, "ui_fill", Color.white);
-        landscapeLabel = Ui.Text("Label", landscapeButton.transform, 30, TextAnchor.MiddleCenter, Color.white);
-        landscapeLabel.text = "가로형 16:9 보기";
-        Ui.Clickable(landscapeButton, () => screen.SetMode(ViewMode.Landscape));
+        var panel = Ui.Image("Reclaim Guide", screen.Frame, "ui_panel", new Color(0.85f, 1f, 0.75f));
+        reclaimGuide = panel.rectTransform;
+        var text = Ui.Text("Text", reclaimGuide, 40, TextAnchor.MiddleLeft, Art.Outline);
+        text.text = "개간할 땅을 골라 주세요";
+        Ui.Place(text.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(40f, 0f), new Vector2(480f, 50f));
+        var cancel = Ui.TextButton("취소", reclaimGuide, new Color(1f, 0.8f, 0.86f), 36, () => Game.I.Farm.StopReclaim(), out _);
+        Ui.Place(cancel.rectTransform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-16f, 0f), new Vector2(150f, 72f));
+        reclaimGuide.gameObject.SetActive(false);
     }
 
-    // ---------------------------------------------------------------- 배치 (가로/세로 전환 때마다 호출)
+    // ---------------------------------------------------------------- 배치 (화면 크기가 바뀔 때마다 호출)
 
     void Layout()
     {
-        bool portrait = screen.Mode == ViewMode.Portrait;
         float width = screen.Size.x - Gap * 2f;
         var top = new Vector2(0.5f, 1f);
 
         Ui.Place(topBar, top, top, new Vector2(0f, -Gap), new Vector2(width, TopBarHeight));
 
-        if (portrait)
-        {
-            // 세로형: 퀘스트 배너가 탭 바로 위에 한 줄로
-            var bottom = new Vector2(0.5f, 0f);
-            Ui.Place(tabBar, bottom, bottom, new Vector2(0f, Gap), new Vector2(width, TabHeight));
-            Ui.Place(quest, bottom, bottom, new Vector2(0f, TabHeight + Gap * 2f), new Vector2(width, QuestHeight));
-        }
-        else
-        {
-            // 가로형: 퀘스트(왼쪽) + 탭(오른쪽)을 한 줄에 놓아 목장 시야 확보
-            float questWidth = width * 0.42f;
-            Ui.Place(quest, Vector2.zero, Vector2.zero, new Vector2(Gap, Gap), new Vector2(questWidth, TabHeight));
-            Ui.Place(tabBar, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-Gap, Gap), new Vector2(width - questWidth - Gap, TabHeight));
-        }
+        // 퀘스트(왼쪽) + 탭(오른쪽)을 한 줄에 놓아 목장 시야 확보
+        float questWidth = width * 0.42f;
+        Ui.Place(quest, Vector2.zero, Vector2.zero, new Vector2(Gap, Gap), new Vector2(questWidth, BottomHeight));
+        Ui.Place(tabBar, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-Gap, Gap), new Vector2(width - questWidth - Gap, BottomHeight));
 
         float tabWidth = (tabBar.sizeDelta.x - 24f) / 5f;
         for (int i = 0; i < 5; i++)
-            Ui.Place(tabs[i], new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(12f + tabWidth * i, 0f), new Vector2(tabWidth, TabHeight - 22f));
+            Ui.Place(tabs[i], new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(12f + tabWidth * i, 0f), new Vector2(tabWidth, BottomHeight - 22f));
 
-        float barWidth = quest.sizeDelta.x - 140f - 215f;
+        float barWidth = questWidth - 140f - 215f;
         Ui.Place(questBar.Root, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(140f, -26f), new Vector2(barWidth, 30f));
         Ui.Place(questSub.rectTransform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-32f, -24f), new Vector2(180f, 44f));
 
-        Ui.Place(toastPanel.rectTransform, top, top, new Vector2(0f, -TopBarHeight - 50f), new Vector2(860f, 84f));
-
-        // 틀 바깥의 비교 테스트 버튼
-        float h = screen.DebugBarHeight;
-        var size = new Vector2(h * 5.4f, h * 0.8f);
-        var mid = new Vector2(0.5f, 0.5f);
-        Ui.Place(portraitButton.rectTransform, mid, new Vector2(1f, 0.5f), new Vector2(-h * 0.1f, 0f), size);
-        Ui.Place(landscapeButton.rectTransform, mid, new Vector2(0f, 0.5f), new Vector2(h * 0.1f, 0f), size);
-        DebugButton(portraitButton, portraitLabel, portrait, size, h);
-        DebugButton(landscapeButton, landscapeLabel, !portrait, size, h);
-    }
-
-    static void DebugButton(Image button, Text label, bool active, Vector2 size, float h)
-    {
-        button.color = active ? new Color(1f, 0.62f, 0.72f) : new Color(0.42f, 0.35f, 0.33f);
-        label.fontSize = Mathf.Max(8, Mathf.RoundToInt(h * 0.46f));
-        Ui.Place(label.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, size);
+        Ui.Place(toastPanel.rectTransform, top, top, new Vector2(0f, -TopBarHeight - 40f), new Vector2(860f, 84f));
+        Ui.Place(reclaimGuide, top, top, new Vector2(0f, -TopBarHeight - 40f), new Vector2(680f, 104f));
     }
 
     // ---------------------------------------------------------------- 동작
 
-    /// 이 화면 좌표가 UI 위인지 (UI를 누른 채 밭이 수확되지 않도록)
+    /// 이 화면 좌표가 상단 바·배너·탭 위인지
     public bool Blocks(Vector2 pixel)
-        => !screen.InFrame(pixel) || Over(topBar, pixel) || Over(quest, pixel) || Over(tabBar, pixel);
+        => !screen.InFrame(pixel) || Ui.Contains(topBar, pixel) || Ui.Contains(quest, pixel)
+           || Ui.Contains(tabBar, pixel) || Ui.Contains(reclaimGuide, pixel);
 
-    static bool Over(RectTransform rt, Vector2 pixel) => RectTransformUtility.RectangleContainsScreenPoint(rt, pixel, null);
+    public void ShowReclaimGuide(bool show)
+    {
+        reclaimGuide.gameObject.SetActive(show);
+        if (show) { toastTime = 0f; toastPanel.gameObject.SetActive(false); }
+    }
+
+    void OnTab(int index)
+    {
+        string[] names = { "상점", "도감", "목장", "강화/연구", "건설/배치" };
+        if (index == 0) Game.I.Shop.Open();
+        else if (index == 2) Game.I.Farm.Recenter();
+        else ComingSoon(names[index]);
+    }
 
     public void Toast(string message)
     {
@@ -234,7 +215,7 @@ public class Hud : MonoBehaviour
         toastPanel.gameObject.SetActive(true);
     }
 
-    void ComingSoon(string label) => Toast($"'{label}' 기능은 준비 중이에요!");
+    public void ComingSoon(string label) => Toast($"'{label}' 기능은 준비 중이에요!");
 
     public void PopGold() => goldPop = 1f;
     public void PopCrystal() => crystalPop = 1f;
@@ -273,7 +254,7 @@ public class Hud : MonoBehaviour
         SetText(questSub, q.Done ? "보상 받기!" : $"{q.Progress}/{q.Target}");
         questBar.Set(q.Progress / (float)q.Target);
         var icon = QuestIcon.GetComponent<Image>();
-        icon.sprite = Art.Get(q.Kind == QuestKind.Harvest ? "crop_strawberry" : q.Kind == QuestKind.Feed ? "heart" : "coin");
+        icon.sprite = Art.Get(q.Icon);
 
         if (q.Done)
         {

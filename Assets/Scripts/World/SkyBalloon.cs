@@ -3,14 +3,12 @@ using UnityEngine;
 /// 20~30초마다 하늘을 가로지르는 별사탕 열기구. 터치하면 보너스 골드!
 public class SkyBalloon : MonoBehaviour
 {
-    Farm farm;
     SpriteRenderer sprite;
     float wait, flight;
     bool flying, fromLeft;
 
-    public void Init(Farm farm)
+    public void Init()
     {
-        this.farm = farm;
         sprite = Farm.NewSprite("Sprite", transform, "balloon", 5000);
         sprite.enabled = false;
         ResetWait();
@@ -41,7 +39,7 @@ public class SkyBalloon : MonoBehaviour
     {
         float edge = Game.I.Screen.Size.x / 2f / ScreenLayout.UiPerWorld + 1.3f;
         float x = Mathf.Lerp(-edge, edge, fromLeft ? flight : 1f - flight);
-        float y = farm.BalloonY + Mathf.Sin(flight * 20f) * 0.2f;
+        float y = Farm.BalloonY + Mathf.Sin(flight * 20f) * 0.2f;
         // 카메라를 옮겨도 항상 화면 위쪽을 지나가도록 카메라 기준으로 이동
         var cam = (Vector2)Game.I.Screen.Cam.transform.position;
         transform.position = cam + new Vector2(x, y + Game.I.Hud.PlayAreaOffset / ScreenLayout.UiPerWorld);
