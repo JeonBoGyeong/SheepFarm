@@ -4,6 +4,8 @@ using UnityEngine;
 /// 목장 전체: 바닥, 소품, 밭, 양, 카메라 이동, 땅 개간
 public class Farm : MonoBehaviour
 {
+    public static readonly Color ChocoWool = new Color(0.72f, 0.54f, 0.45f);
+
     // ---- 배치. 숫자를 바꾸면 위치가 바뀝니다. (화면 가운데가 0,0 / 왼쪽에 양, 오른쪽에 밭)
     static readonly Vector2 Pasture = new Vector2(-4.75f, -0.8f);
     const float PastureScale = 1.05f;
@@ -37,8 +39,9 @@ public class Farm : MonoBehaviour
 
         BuildFields();
 
-        AddSheep("sheep_milk", new Vector2(-0.35f, 0.05f));
-        AddSheep("sheep_choco", new Vector2(0.35f, -0.05f));
+        AddSheep("Milk Sheep", Color.white, new Vector2(-0.35f, 0.05f));
+        // 초코 양 전용 그림이 나오기 전까지는 같은 양의 털만 초코색으로 물들임
+        AddSheep("Choco Sheep", ChocoWool, new Vector2(0.35f, -0.05f));
 
         Balloon = NewChild("Balloon", transform).AddComponent<SkyBalloon>();
         Balloon.Init();
@@ -68,10 +71,10 @@ public class Farm : MonoBehaviour
         }
     }
 
-    void AddSheep(string sprite, Vector2 spot)
+    void AddSheep(string name, Color wool, Vector2 spot)
     {
-        var sheep = NewChild(sprite, transform).AddComponent<Sheep>();
-        sheep.Init(this, sprite, spot);
+        var sheep = NewChild(name, transform).AddComponent<Sheep>();
+        sheep.Init(this, wool, spot);
         Flock.Add(sheep);
     }
 

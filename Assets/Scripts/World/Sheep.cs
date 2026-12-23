@@ -1,48 +1,54 @@
 using UnityEngine;
 
-/// 솜사탕 양. 돌아다니다가 → 먹고 부풀고(스쿼시&스트레치) → 배부르면 몸을 털어 솜사탕 털을 뿜습니다.
+/// 솜사탕 양. 돌아다니다가 → 풀을 먹고 → 배부르면 몸을 부르르 털고 뿅 뛰면서 솜사탕 털을 뿜습니다.
+/// 여기서는 "언제 어떤 동작을 할지"만 정합니다. 동작의 모양은 애니메이션 클립(Assets/Sheep/Animations)에 있습니다.
 public class Sheep : MonoBehaviour
 {
     const float Full = 100f;
     const float EatDuration = 0.55f;
-    const float ShakeDuration = 0.9f;
+    const float EatClip = 2f;         // 먹기 클립의 길이
+    const float ShakeSpeed = 1.25f;   // 털기 동작의 재생 속도
+    const float ShakeDuration = 1.6f / ShakeSpeed;
+    const float JumpClip = 0.95f;
+    const float RunSpeed = 2.2f;      // 걷기의 몇 배로 달리는지
 
     public float Fullness { get; private set; }
     public float ExpectedFullness => Fullness + incoming;
-    public Vector2 MouthPosition => (Vector2)transform.position + new Vector2(0.65f * facing, 0.9f);
+    public Vector2 MouthPosition => (Vector2)transform.position + new Vector2(1.0f * facing, 1.05f);
 
     Farm farm;
-    string sprite;
-    Transform body;
-    SpriteRenderer bodyRenderer, shadow, bubble, bubbleIcon;
+    SheepRig rig;
+    SpriteRenderer shadow, bubble, bubbleIcon;
     WorldBar bar;
 
     Vector2 spot, goal;       // 목초지 안쪽 좌표
-    float waitTime, walkTime;
+    float waitTime;
+    bool walking, running;
+    float jumpTime;           // 0보다 크면 신나서 뛰는 중
     float facing = 1f;
     float incoming;           // 지금 날아오고 있는 먹이의 양
     float eatTime = 99f;      // 마지막으로 먹은 뒤 지난 시간
+    float eatMotion = -1f;    // 0 이상이면 먹기 동작 중
     float shakeTime = -1f;    // 0 이상이면 몸 터는 중
     bool released;
     float shownFullness;
 
-    public void Init(Farm farm, string sprite, Vector2 startSpot)
+    public void Init(Farm farm, Color wool, Vector2 startSpot)
     {
         this.farm = farm;
-        this.sprite = sprite;
         spot = goal = startSpot;
         facing = startSpot.x < 0f ? 1f : -1f;
         waitTime = Random.Range(0.5f, 2f);
 
         shadow = Farm.NewSprite("Shadow", transform, "shadow", -2000);
-        body = Farm.NewChild("Body", transform).transform;
-        bodyRenderer = body.gameObject.AddComponent<SpriteRenderer>();
-        bodyRenderer.sprite = Art.Get(sprite);
+        rig = Instantiate(Resources.Load<GameObject>("Sheep"), transform).GetComponent<SheepRig>();
+        rig.SetWoolColor(wool);
+        rig.WoolPopped += ReleaseWool;
 
         bar = new WorldBar("Hunger Bar", transform, 1.5f, 0.26f, Color.white);
-        bar.Root.transform.localPosition = new Vector3(0f, 2.3f, 0f);
+        bar.Root.transform.localPosition = new Vector3(0f, 2.55f, 0f);
         bubble = Farm.NewSprite("Bubble", transform, "bubble", 0);
-        bubble.transform.localPosition = new Vector3(0f, 2.45f, 0f);
+        bubble.transform.localPosition = new Vector3(0f, 2.7f, 0f);
         bubbleIcon = Farm.NewSprite("Icon", bubble.transform, "crop_strawberry", 0);
         bubbleIcon.transform.localPosition = new Vector3(0f, 0.36f, 0f);
         bubbleIcon.transform.localScale = Vector3.one * 0.6f;
@@ -56,6 +62,7 @@ public class Sheep : MonoBehaviour
         incoming = Mathf.Max(0f, incoming - food);
         Fullness += food;
         eatTime = 0f;
+        if (eatMotion < 0f) eatMotion = 0f;
         Game.I.Sfx.Play(Sfx.Clip.Munch, Random.Range(0.9f, 1.2f), 0.35f);
         if (mealFinished)
         {
@@ -67,31 +74,52 @@ public class Sheep : MonoBehaviour
     void Update()
     {
         eatTime += Time.deltaTime;
+        walking = false;
 
         if (shakeTime >= 0f) UpdateShake();
-        else if (Fullness >= Full - 0.01f && eatTime > EatDuration + 0.1f) { shakeTime = 0f; released = false; }
-        else if (incoming <= 0f && eatTime > EatDuration) Wander();
-        else walkTime = 0f; // 먹이를 기다리는 동안은 제자리에
+        else if (Fullness >= Full - 0.01f && eatTime > EatDuration + 0.1f) StartShake();
+        else if (eatMotion >= 0f)
+        {
+            eatMotion += Time.deltaTime;
+            // 한 번 다 씹었을 때 그 사이 더 먹은 게 있으면 한 번 더 씹기
+            if (eatMotion >= EatClip) eatMotion = eatTime < EatClip * 0.5f ? 0f : -1f;
+        }
+        else if (jumpTime > 0f) jumpTime -= Time.deltaTime;
+        else if (incoming <= 0f) Wander(); // 먹이를 기다리는 동안은 제자리에
 
+        ChooseMotion();
         Draw();
+    }
+
+    void ChooseMotion()
+    {
+        var motion = shakeTime >= 0f ? SheepMotion.Shake
+            : eatMotion >= 0f ? SheepMotion.Eat
+            : jumpTime > 0f ? SheepMotion.Jump
+            : walking ? (running ? SheepMotion.Run : SheepMotion.Walk)
+            : SheepMotion.Idle;
+        rig.Speed = motion == SheepMotion.Shake ? ShakeSpeed : 1f;
+        rig.Play(motion);
     }
 
     void Wander()
     {
-        if (waitTime > 0f) { waitTime -= Time.deltaTime; walkTime = 0f; return; }
+        if (waitTime > 0f) { waitTime -= Time.deltaTime; return; }
 
         var to = goal - spot;
         // 목초지 좌표는 가로가 세로의 2배이므로 걷는 속도를 맞춰 줌
-        float step = Game.I.Config.sheepSpeed * Time.deltaTime / new Vector2(to.normalized.x * 4.1f, to.normalized.y * 2.05f).magnitude;
+        float step = Game.I.Config.sheepSpeed * (running ? RunSpeed : 1f) * Time.deltaTime / new Vector2(to.normalized.x * 4.1f, to.normalized.y * 2.05f).magnitude;
         if (to.magnitude < 0.01f || step >= to.magnitude)
         {
             spot = goal;
             goal = PickGoal();
             waitTime = Random.Range(1f, 3f);
+            running = Random.value < 0.3f;                          // 가끔은 달려감
+            if (Random.value < 0.35f) jumpTime = JumpClip * Random.Range(1, 3); // 가끔 신나서 펄쩍펄쩍
             return;
         }
         spot += to.normalized * step;
-        walkTime += Time.deltaTime;
+        walking = true;
         if (Mathf.Abs(to.x) > 0.02f) facing = Mathf.Sign(to.x);
     }
 
@@ -113,73 +141,56 @@ public class Sheep : MonoBehaviour
         return best;
     }
 
+    void StartShake()
+    {
+        shakeTime = 0f;
+        released = false;
+        eatMotion = -1f;
+        jumpTime = 0f;
+    }
+
     void UpdateShake()
     {
         shakeTime += Time.deltaTime;
-        if (!released && shakeTime > ShakeDuration * 0.45f)
-        {
-            released = true;
-            Fullness = Mathf.Max(0f, Fullness - Full);
-            var config = Game.I.Config;
-            Game.I.Sfx.Play(Sfx.Clip.Poof);
-            for (int i = 0; i < config.puffsPerShake; i++)
-                Game.I.Fx.PuffToCoin((Vector2)transform.position + new Vector2(Random.Range(-0.5f, 0.5f), 1.1f), config.goldPerPuff, i * 0.06f);
-        }
-        if (shakeTime >= ShakeDuration)
-        {
-            shakeTime = -1f;
-            waitTime = Random.Range(0.3f, 1f);
-        }
+        if (shakeTime < ShakeDuration) return;
+        ReleaseWool(); // 혹시 클립의 이벤트가 지워졌더라도 털은 반드시 나오도록
+        shakeTime = -1f;
+        waitTime = Random.Range(0.3f, 1f);
+    }
+
+    /// 털기 클립에서 뿅 뛰는 순간 불림
+    void ReleaseWool()
+    {
+        if (released || shakeTime < 0f) return;
+        released = true;
+        Fullness = Mathf.Max(0f, Fullness - Full);
+        var config = Game.I.Config;
+        Game.I.Sfx.Play(Sfx.Clip.Poof);
+        for (int i = 0; i < config.puffsPerShake; i++)
+            Game.I.Fx.PuffToCoin((Vector2)transform.position + new Vector2(Random.Range(-0.6f, 0.6f), 1.2f), config.goldPerPuff, i * 0.06f);
     }
 
     void Draw()
     {
         transform.localPosition = farm.PasturePoint(spot);
         int order = Farm.OrderFor(transform.position.y);
+        rig.SortingOrder = order;
 
+        // 먹은 직후: 1.2배로 빵빵 → 출렁이며 복귀 (배가 부푸는 느낌이라 클립과 별개로 겹쳐서 적용)
         var scale = Vector2.one;
-        float tilt = 0f, lift = 0f, shiftX = 0f;
-
-        // 숨쉬기
-        float breathe = Mathf.Sin(Time.time * 2.4f + facing) * 0.015f;
-        scale += new Vector2(-breathe, breathe);
-
-        // 걷기: 통통 튀는 걸음
-        if (walkTime > 0f && waitTime <= 0f && shakeTime < 0f)
-        {
-            float hop = Mathf.Abs(Mathf.Sin(walkTime * 7f));
-            lift = hop * 0.14f;
-            tilt = Mathf.Sin(walkTime * 7f) * 3f;
-        }
-
-        // 먹은 직후: 살짝 눌렸다가 → 1.2배로 빵빵 → 출렁이며 복귀
         if (eatTime < EatDuration)
         {
             float t = eatTime / EatDuration;
             float puff = Game.I.Config.eatPuffScale - 1f;
             float grow = Mathf.Sin(Mathf.Clamp01(t / 0.7f) * Mathf.PI) * puff;
             float wobble = Mathf.Sin(t * Mathf.PI * 4f) * (1f - t) * 0.1f;
-            scale.x *= 1f + grow + wobble;
-            scale.y *= 1f + grow - wobble;
+            scale = new Vector2(1f + grow + wobble, 1f + grow - wobble);
         }
+        rig.transform.localScale = new Vector3(scale.x * facing, scale.y, 1f);
 
-        // 몸 털기: 빠른 잔진동
-        if (shakeTime >= 0f)
-        {
-            float strength = Mathf.Sin(Mathf.Clamp01(shakeTime / ShakeDuration) * Mathf.PI);
-            tilt = Mathf.Sin(shakeTime * 62f) * 6f * strength;
-            shiftX = Mathf.Sin(shakeTime * 75f) * 0.07f * strength;
-            scale.x *= 1f + 0.1f * strength;
-            scale.y *= 1f + 0.04f * strength;
-        }
-
-        body.localPosition = new Vector3(shiftX, lift, 0f);
-        body.localRotation = Quaternion.Euler(0f, 0f, tilt);
-        body.localScale = new Vector3(scale.x * facing, scale.y, 1f);
-        bool happy = eatTime < 1f || shakeTime >= 0f;
-        bodyRenderer.sprite = Art.Get(happy ? sprite + "_happy" : sprite);
-        bodyRenderer.sortingOrder = order;
-        shadow.transform.localScale = new Vector3(1.05f * scale.x, 0.75f, 1f);
+        // 높이 뛸수록 그림자는 작고 옅게
+        float air = Mathf.Clamp01(rig.Lift / 1.2f);
+        shadow.transform.localScale = new Vector3(1.05f * scale.x * (1f - air * 0.4f), 0.75f * (1f - air * 0.4f), 1f);
         shadow.transform.localPosition = new Vector3(0f, 0.08f, 0f);
 
         shownFullness = Mathf.MoveTowards(shownFullness, Mathf.Min(Full, Fullness), 260f * Time.deltaTime);
@@ -192,7 +203,7 @@ public class Sheep : MonoBehaviour
         bubble.gameObject.SetActive(hungry);
         if (hungry)
         {
-            bubble.transform.localPosition = new Vector3(0f, 2.45f + Mathf.Sin(Time.time * 3f) * 0.05f, 0f);
+            bubble.transform.localPosition = new Vector3(0f, 2.7f + Mathf.Sin(Time.time * 3f) * 0.05f, 0f);
             bubble.sortingOrder = order + 1510;
             bubbleIcon.sortingOrder = order + 1511;
         }

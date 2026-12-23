@@ -55,7 +55,7 @@ public class ShopPanel : MonoBehaviour
     void BuildCategories()
     {
         string[] names = { "땅", "양", "꾸미기" };
-        string[] icons = { "field_soil", "sheep_milk", "tree" };
+        string[] icons = { "field_soil", "sheep_icon", "tree" };
         for (int i = 0; i < names.Length; i++)
         {
             string label = names[i];

@@ -75,7 +75,7 @@ public static class Ui
         button.targetGraphic = image;
         button.onClick.AddListener(() =>
         {
-            Game.I.Sfx.Play(Sfx.Clip.Tap);
+            if (Game.I != null) Game.I.Sfx.Play(Sfx.Clip.Tap); // 동작 확인 씬에는 Game이 없음
             onClick();
         });
     }
