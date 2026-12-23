@@ -1,0 +1,82 @@
+using System;
+using UnityEngine;
+using UnityEngine.UI;
+
+/// UI 부품을 코드로 만들 때 쓰는 도우미
+public static class Ui
+{
+    public static RectTransform Rect(string name, Transform parent)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        return (RectTransform)go.transform;
+    }
+
+    /// 부모의 anchor 지점(0~1)에 맞춰 놓습니다. pivot은 자기 자신의 기준점.
+    public static void Place(RectTransform rt, Vector2 anchor, Vector2 pivot, Vector2 position, Vector2 size)
+    {
+        rt.anchorMin = rt.anchorMax = anchor;
+        rt.pivot = pivot;
+        rt.anchoredPosition = position;
+        rt.sizeDelta = size;
+    }
+
+    public static Image Image(string name, Transform parent, string sprite, Color color)
+    {
+        var img = Rect(name, parent).gameObject.AddComponent<Image>();
+        img.sprite = Art.Get(sprite);
+        img.color = color;
+        img.raycastTarget = false;
+        if (sprite.StartsWith("ui_")) img.type = UnityEngine.UI.Image.Type.Sliced;
+        return img;
+    }
+
+    public static Text Text(string name, Transform parent, int size, TextAnchor align, Color color)
+    {
+        var text = Rect(name, parent).gameObject.AddComponent<Text>();
+        text.font = Art.Font;
+        text.fontSize = size;
+        text.alignment = align;
+        text.color = color;
+        text.raycastTarget = false;
+        text.horizontalOverflow = HorizontalWrapMode.Overflow;
+        text.verticalOverflow = VerticalWrapMode.Overflow;
+        return text;
+    }
+
+    public static void Clickable(Image image, Action onClick)
+    {
+        image.raycastTarget = true;
+        var button = image.gameObject.AddComponent<Button>();
+        button.targetGraphic = image;
+        button.onClick.AddListener(() =>
+        {
+            Game.I.Sfx.Play(Sfx.Clip.Tap);
+            onClick();
+        });
+    }
+}
+
+/// 왼쪽부터 차오르는 막대
+public class UiBar
+{
+    public readonly RectTransform Root;
+    public readonly Image Fill;
+    readonly RectTransform fillRect;
+
+    public UiBar(string name, Transform parent, Color color)
+    {
+        var back = Ui.Image(name, parent, "ui_fill", Art.Outline);
+        Root = back.rectTransform;
+        Fill = Ui.Image("Fill", Root, "ui_fill", color);
+        fillRect = Fill.rectTransform;
+    }
+
+    public void Set(float ratio)
+    {
+        ratio = Mathf.Clamp01(ratio);
+        var inner = Root.sizeDelta - new Vector2(8f, 8f);
+        Fill.enabled = ratio > 0.01f;
+        Ui.Place(fillRect, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(4f, 0f), new Vector2(inner.x * ratio, inner.y));
+    }
+}
