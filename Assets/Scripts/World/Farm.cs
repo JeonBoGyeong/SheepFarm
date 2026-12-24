@@ -1,24 +1,19 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-/// 목장 전체: 바닥, 소품, 밭, 양, 카메라 이동, 땅 개간
+/// 목장 전체: 바닥, 설치된 밭, 양, 카메라 이동.
+/// 처음에는 양 한 마리만 있는 빈 땅입니다.
 public class Farm : MonoBehaviour
 {
-    public static readonly Color ChocoWool = new Color(0.72f, 0.54f, 0.45f);
-
-    // ---- 배치. 숫자를 바꾸면 위치가 바뀝니다. (화면 가운데가 0,0 / 왼쪽에 양, 오른쪽에 밭)
-    static readonly Vector2 Pasture = new Vector2(-4.75f, -0.8f);
-    const float PastureScale = 1.05f;
-    static readonly Vector2 FieldArea = new Vector2(4.75f, -0.95f);
     public const float FieldScale = 0.7f;
-    const int Rows = 3; // 밭은 Rows × Rows 칸
-    const float PropScale = 0.75f;
     public const float BalloonY = 2.4f;
+    static readonly Vector2 PanLimit = new Vector2(8f, 4.5f);
 
     public readonly List<Field> Fields = new List<Field>();
     public readonly List<Sheep> Flock = new List<Sheep>();
     public SkyBalloon Balloon { get; private set; }
 
+    readonly Dictionary<Vector2Int, Field> fieldAt = new Dictionary<Vector2Int, Field>();
     ScreenLayout screen;
     Vector2 pan;
     bool recentering;
@@ -28,54 +23,12 @@ public class Farm : MonoBehaviour
         screen = Game.I.Screen;
         BuildGround();
 
-        var pasture = NewSprite("Pasture", transform, "pasture", -3500).transform;
-        pasture.localPosition = Pasture + new Vector2(0f, 0.15f) * PastureScale;
-        pasture.localScale = Vector3.one * PastureScale;
-        AddProp("barn", new Vector2(-7.9f, 1.1f));
-        AddProp("stall", new Vector2(0.5f, 1.4f));
-        AddProp("tree", new Vector2(2.5f, 1.5f));
-        AddProp("tree", new Vector2(8.7f, 1.0f));
-        AddProp("lollipop", new Vector2(0.2f, -3.6f));
-
-        BuildFields();
-
-        AddSheep("Milk Sheep", Color.white, new Vector2(-0.35f, 0.05f));
-        // 초코 양 전용 그림이 나오기 전까지는 같은 양의 털만 초코색으로 물들임
-        AddSheep("Choco Sheep", ChocoWool, new Vector2(0.35f, -0.05f));
+        var kinds = Game.I.Config.sheepKinds;
+        if (kinds.Length > 0) AddSheep(kinds[0], Vector2.zero);
 
         Balloon = NewChild("Balloon", transform).AddComponent<SkyBalloon>();
         Balloon.Init();
         MoveCamera();
-    }
-
-    void AddProp(string sprite, Vector2 position)
-    {
-        var prop = NewSprite(sprite, transform, sprite, OrderFor(position.y)).transform;
-        prop.localPosition = position;
-        prop.localScale = Vector3.one * PropScale;
-    }
-
-    /// 마름모 칸을 Rows × Rows 로 깔기. 처음에는 모두 황무지
-    void BuildFields()
-    {
-        for (int row = 0; row < Rows; row++)
-        for (int col = 0; col < Rows; col++)
-        {
-            int depth = row + col;
-            var field = NewChild($"Field {row * Rows + col + 1}", transform).AddComponent<Field>();
-            var offset = new Vector2((col - row) * 2.18f, (Rows - 1 - depth) * 1.09f);
-            field.transform.localPosition = FieldArea + offset * FieldScale;
-            field.transform.localScale = Vector3.one * FieldScale;
-            field.Init(depth);
-            Fields.Add(field);
-        }
-    }
-
-    void AddSheep(string name, Color wool, Vector2 spot)
-    {
-        var sheep = NewChild(name, transform).AddComponent<Sheep>();
-        sheep.Init(this, wool, spot);
-        Flock.Add(sheep);
     }
 
     void BuildGround()
@@ -83,16 +36,25 @@ public class Farm : MonoBehaviour
         var parent = NewChild("Ground", transform).transform;
         var light = new Color(0.78f, 0.92f, 0.67f);
         var dark = new Color(0.74f, 0.89f, 0.62f);
-        // 마름모 타일을 화면보다 넉넉하게 깔기
-        for (int row = -16; row <= 16; row++)
-        for (int col = -4; col <= 4; col++)
+        var outside = new Color(0.9f, 0.94f, 0.93f); // 건설할 수 없는 바깥쪽은 살짝 어둡게
+        // 카메라가 끝까지 움직여도 빈 곳이 보이지 않도록 넉넉하게 깔기
+        const int reach = 28;
+        for (int x = -reach; x <= reach; x++)
+        for (int y = -reach; y <= reach; y++)
         {
-            bool odd = (row & 1) != 0;
+            var cell = new Vector2Int(x, y);
+            var p = IsoGrid.ToWorld(cell);
+            if (Mathf.Abs(p.x) > 25f || Mathf.Abs(p.y) > 13f) continue;
             var tile = NewSprite("Tile", parent, "tile_ground", -4000);
-            tile.color = odd ? dark : light;
-            tile.transform.localPosition = new Vector3(col * 4.4f + (odd ? 2.2f : 0f), row * 1.1f, 0f);
+            var color = ((x + y) & 1) != 0 ? dark : light;
+            tile.color = IsoGrid.Inside(cell) ? color : color * outside;
+            tile.transform.localPosition = p;
+            tile.transform.localScale = Vector3.one * TileScale;
         }
     }
+
+    /// 바닥 타일 그림(반폭 2.2)을 격자 한 칸 크기로 줄이는 비율
+    public const float TileScale = IsoGrid.HalfWidth / 2.2f;
 
     void Update()
     {
@@ -107,64 +69,76 @@ public class Farm : MonoBehaviour
     void MoveCamera()
         => screen.Cam.transform.position = new Vector3(pan.x, pan.y - Game.I.Hud.PlayAreaOffset / ScreenLayout.UiPerWorld, -10f);
 
-    // ---------------------------------------------------------------- 밭 & 개간
+    // ---------------------------------------------------------------- 격자 & 밭
 
-    /// 개간할 땅을 고르는 중인지
-    public bool Reclaiming { get; private set; }
-    public int OwnedFields => Fields.FindAll(f => f.State != FieldState.Wild).Count;
-
-    /// 다음 땅의 가격. 모두 개간했으면 -1
-    public int NextLandPrice
-    {
-        get
-        {
-            var prices = Game.I.Config.landPrices;
-            int owned = OwnedFields;
-            if (owned >= Fields.Count) return -1;
-            // 가격표가 밭 개수보다 짧으면 마지막 가격을 계속 사용
-            return prices.Length == 0 ? 0 : prices[Mathf.Min(owned, prices.Length - 1)];
-        }
-    }
-
-    public void StartReclaim()
-    {
-        Reclaiming = true;
-        Recenter();
-        Game.I.Hud.ShowReclaimGuide(true);
-    }
-
-    public void StopReclaim()
-    {
-        Reclaiming = false;
-        Game.I.Hud.ShowReclaimGuide(false);
-    }
-
-    /// 고른 땅을 개간. 골드는 이때 빠져나가고, 이어서 무엇을 심을지 물어봄
-    public void ReclaimField(Field field)
-    {
-        int price = NextLandPrice;
-        StopReclaim();
-        if (price < 0 || !Game.I.State.TrySpend(price)) return;
-        field.Reclaim();
-        Game.I.Seeds.OpenPlant(field);
-    }
+    public bool IsFree(Vector2Int cell) => IsoGrid.Inside(cell) && !fieldAt.ContainsKey(cell);
 
     public Field FieldAt(Vector2 world)
+        => fieldAt.TryGetValue(IsoGrid.ToCell(world), out var field) ? field : null;
+
+    public Field AddField(Vector2Int cell)
     {
-        foreach (var field in Fields)
-            if (field.Contains(world, 1f)) return field;
-        return null;
+        var field = NewChild($"Field {cell.x},{cell.y}", transform).AddComponent<Field>();
+        field.transform.localPosition = IsoGrid.ToWorld(cell);
+        field.Init(cell);
+        Fields.Add(field);
+        fieldAt[cell] = field;
+        return field;
+    }
+
+    /// world에서 가장 가까운 빈칸. 빈칸이 하나도 없으면 false
+    public bool NearestFree(Vector2 world, out Vector2Int best)
+    {
+        best = default;
+        float bestDistance = float.MaxValue;
+        for (int x = -IsoGrid.Radius; x <= IsoGrid.Radius; x++)
+        for (int y = -IsoGrid.Radius; y <= IsoGrid.Radius; y++)
+        {
+            var cell = new Vector2Int(x, y);
+            float distance = (IsoGrid.ToWorld(cell) - world).sqrMagnitude;
+            if (distance >= bestDistance || !IsFree(cell)) continue;
+            best = cell;
+            bestDistance = distance;
+        }
+        return bestDistance < float.MaxValue;
     }
 
     // ---------------------------------------------------------------- 양
 
-    /// 목초지 안쪽 좌표(-1~1 마름모) → 월드 좌표
-    public Vector2 PasturePoint(Vector2 spot)
-        => Pasture + new Vector2(spot.x * 4.1f, spot.y * 2.05f) * PastureScale;
+    public bool FlockFull => Flock.Count >= Game.I.Config.maxSheep;
+
+    public Sheep AddSheep(SheepKind kind, Vector2 position)
+    {
+        var sheep = NewChild(kind.name, transform).AddComponent<Sheep>();
+        sheep.Init(this, kind.woolColor, position);
+        Flock.Add(sheep);
+        return sheep;
+    }
+
+    /// 새로 데려온 양이 나타날 자리: 가운데 근처의 빈칸 중 다른 양과 겹치지 않는 곳
+    public Vector2 SheepEntrance()
+    {
+        var best = Vector2.zero;
+        float bestScore = float.MinValue;
+        for (int x = -2; x <= 2; x++)
+        for (int y = -2; y <= 2; y++)
+        {
+            var cell = new Vector2Int(x, y);
+            if (!IsFree(cell)) continue;
+            var p = IsoGrid.ToWorld(cell);
+            float nearest = 4f;
+            foreach (var sheep in Flock) nearest = Mathf.Min(nearest, (sheep.Position - p).magnitude);
+            float score = nearest - (p - new Vector2(0f, -1f)).magnitude * 0.3f; // 위쪽은 상단 바에 가려지므로 살짝 아래로
+            if (score > bestScore) { best = p; bestScore = score; }
+        }
+        if (bestScore == float.MinValue && NearestFree(Vector2.zero, out var free)) best = IsoGrid.ToWorld(free);
+        return best;
+    }
 
     /// 가장 배고픈 양 (지금 날아가고 있는 먹이까지 계산)
     public Sheep HungriestSheep()
     {
+        if (Flock.Count == 0) return null;
         Sheep best = Flock[0];
         foreach (var sheep in Flock)
             if (sheep.ExpectedFullness < best.ExpectedFullness) best = sheep;
@@ -177,10 +151,10 @@ public class Farm : MonoBehaviour
     {
         recentering = false;
         pan -= worldDelta;
-        pan = new Vector2(Mathf.Clamp(pan.x, -2.5f, 2.5f), Mathf.Clamp(pan.y, -2.5f, 2.5f));
+        pan = new Vector2(Mathf.Clamp(pan.x, -PanLimit.x, PanLimit.x), Mathf.Clamp(pan.y, -PanLimit.y, PanLimit.y));
     }
 
-    /// 카메라를 목장 전체가 보이는 원래 위치로 되돌림
+    /// 카메라를 목장 가운데로 되돌림
     public void Recenter() => recentering = true;
 
     // ---------------------------------------------------------------- 도우미

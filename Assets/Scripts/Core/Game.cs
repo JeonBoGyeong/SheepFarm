@@ -12,8 +12,10 @@ public class Game : MonoBehaviour
     public Hud Hud { get; private set; }
     public FxLayer Fx { get; private set; }
     public Sfx Sfx { get; private set; }
-    public ShopPanel Shop { get; private set; }
-    public SeedTray Seeds { get; private set; }
+    public BuildPanel Build { get; private set; }
+    public GachaScreen Gacha { get; private set; }
+    public Placer Placer { get; private set; }
+    public CropWheel Crops { get; private set; }
     public FieldInfo Info { get; private set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -44,13 +46,17 @@ public class Game : MonoBehaviour
         Fx.Init(Screen.Frame);
         Farm = gameObject.AddComponent<Farm>();
         Farm.Init();
-        // 창(팝업)은 연출보다 위에 보여야 하므로 나중에 만듦
+        Placer = gameObject.AddComponent<Placer>();
+        Placer.Init();
+        // 창은 연출보다 위에 보여야 하므로 나중에 만듦
         Info = gameObject.AddComponent<FieldInfo>();
         Info.Init();
-        Seeds = gameObject.AddComponent<SeedTray>();
-        Seeds.Init();
-        Shop = gameObject.AddComponent<ShopPanel>();
-        Shop.Init();
+        Crops = gameObject.AddComponent<CropWheel>();
+        Crops.Init();
+        Build = gameObject.AddComponent<BuildPanel>();
+        Build.Init();
+        Gacha = gameObject.AddComponent<GachaScreen>();
+        Gacha.Init();
         gameObject.AddComponent<PointerController>();
 
         State.LeveledUp += OnLeveledUp;
@@ -62,13 +68,12 @@ public class Game : MonoBehaviour
         foreach (var crop in Config.crops)
             if (crop.unlockLevel == level) message += $" 새 작물 '{crop.name}' 해금!";
         Hud.Toast(message);
-        Seeds.Refresh();
         Sfx.Play(Sfx.Clip.Fanfare);
     }
 
     /// 이 화면 좌표가 UI 위인지 (UI를 누를 때 뒤의 밭이 같이 반응하지 않도록)
     public bool UiBlocks(Vector2 pixel)
-        => Shop.IsOpen || Hud.Blocks(pixel) || Seeds.Over(pixel) || Info.Over(pixel);
+        => Window.Current != null || Hud.Blocks(pixel) || Placer.Over(pixel) || Info.Over(pixel);
 
     /// 가이드 퀘스트 배너를 눌렀을 때
     public void OnQuestTapped()
@@ -91,13 +96,17 @@ public class Game : MonoBehaviour
     {
         switch (kind)
         {
-            case QuestKind.Reclaim:
-                if (!Farm.Reclaiming) Shop.Open();
+            case QuestKind.Build:
+                Build.Open();
+                break;
+            case QuestKind.Recruit:
+                Gacha.Open();
                 break;
             case QuestKind.Plant:
                 Farm.Recenter();
                 var empty = Farm.Fields.Find(f => f.State == FieldState.Empty);
-                if (empty != null) Seeds.OpenPlant(empty);
+                if (empty != null) Crops.OpenPlant(empty);
+                else Hud.Toast("건설에서 경작지를 먼저 설치해 주세요!");
                 break;
             case QuestKind.Harvest:
                 Farm.Recenter();

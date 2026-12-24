@@ -1,14 +1,14 @@
 using UnityEngine;
 
-/// Wild: 개간 전 황무지 / Empty: 빈 밭 / Growing: 작물이 자라는 중이거나 다 자람
-public enum FieldState { Wild, Empty, Growing }
+/// Empty: 빈 밭 / Growing: 작물이 자라는 중이거나 다 자람
+public enum FieldState { Empty, Growing }
 
-/// 밭 1칸. 개간 → 심기 → 자람 → 수확. 다 자란 작물은 시들지 않고 기다립니다.
+/// 밭 1칸. 설치 → 심기 → 자람 → 수확. 다 자란 작물은 시들지 않고 기다립니다.
 public class Field : MonoBehaviour
 {
     static readonly Vector2[] Spots = { new Vector2(0f, 0.42f), new Vector2(-0.95f, 0f), new Vector2(0.95f, 0f), new Vector2(0f, -0.46f) };
 
-    public FieldState State { get; private set; } = FieldState.Wild;
+    public FieldState State { get; private set; } = FieldState.Empty;
     public CropData Crop { get; private set; }
     public float Growth => Crop == null ? 0f : Mathf.Clamp01(grown / Mathf.Max(0.1f, Crop.growSeconds));
     public float SecondsLeft => Crop == null ? 0f : Mathf.Max(0f, Crop.growSeconds - grown);
@@ -17,17 +17,23 @@ public class Field : MonoBehaviour
     float grown;            // 심은 뒤 지난 시간(초)
     float readyTime;        // 다 자란 뒤 지난 시간(초)
     float nextSparkle;
-    float popTime = 99f;    // 개간하거나 심은 직후 땅이 통통 튀는 연출
+    float popTime = 99f;    // 심은 직후 땅이 통통 튀는 연출
+    float builtTime = 99f;  // 설치 연출: 하늘에서 떨어져 쿵
+    string builtName;
+    const float DropSeconds = 0.28f;
+    Vector2 home;
     SpriteRenderer ground, glow, marker, markerIcon;
     readonly SpriteRenderer[] plants = new SpriteRenderer[4];
     WorldBar bar;
 
-    /// depth: 클수록 화면 앞쪽(아래)이라 나중에 그려짐
-    public void Init(int depth)
+    public void Init(Vector2Int cell)
     {
-        ground = Farm.NewSprite("Ground", transform, "field_wild", -3000 + depth * 2);
+        int depth = IsoGrid.Depth(cell); // 클수록 화면 앞쪽(아래)이라 나중에 그려짐
+        home = transform.localPosition;
+        transform.localScale = Vector3.one * Farm.FieldScale;
+        ground = Farm.NewSprite("Ground", transform, "field_soil", -3000 + depth);
         ground.transform.localPosition = new Vector3(0f, -0.14f, 0f); // 그림의 옆면 두께만큼 보정
-        glow = Farm.NewSprite("Glow", transform, "field_glow", -2999 + depth * 2);
+        glow = Farm.NewSprite("Glow", transform, "field_glow", -2999 + depth);
         glow.transform.localPosition = ground.transform.localPosition;
         for (int i = 0; i < plants.Length; i++)
         {
@@ -37,36 +43,53 @@ public class Field : MonoBehaviour
         bar = new WorldBar("Grow Bar", transform, 1.3f, 0.2f, new Color(0.62f, 0.9f, 0.5f));
         bar.Root.transform.localPosition = new Vector3(0f, -0.86f, 0f);
 
-        marker = Farm.NewSprite("Marker", transform, "bubble", 2000 + depth * 2);
-        markerIcon = Farm.NewSprite("Icon", marker.transform, "sprout", 2001 + depth * 2);
-        markerIcon.transform.localPosition = new Vector3(0f, 0.6f, 0f);
+        marker = Farm.NewSprite("Marker", transform, "bubble", 2000 + depth);
+        markerIcon = Farm.NewSprite("Icon", marker.transform, "sprout", 2001 + depth);
+        markerIcon.transform.localPosition = new Vector3(0f, 0.36f, 0f);
     }
 
     // ---------------------------------------------------------------- 상태 바꾸기
 
-    public void Reclaim()
+    /// 설치 완료 연출
+    public void PlayBuilt(string name)
     {
-        if (State != FieldState.Wild) return;
-        State = FieldState.Empty;
-        ground.sprite = Art.Get("field_soil");
+        builtTime = 0f;
+        builtName = name;
+    }
+
+    void DrawBuilt()
+    {
+        if (builtTime > DropSeconds) return;
+        builtTime += Time.deltaTime;
+        float t = Mathf.Clamp01(builtTime / DropSeconds);
+        transform.localPosition = home + new Vector2(0f, 2.2f * (1f - Ease.InQuad(t)));
+        if (t < 1f) return;
+
+        // 땅에 닿는 순간
+        builtTime = 99f;
         popTime = 0f;
-        Game.I.Fx.Sparkles(transform.position, 14, 150f);
-        Game.I.Sfx.Play(Sfx.Clip.Fanfare, 1.1f);
-        Game.I.State.Quest.Report(QuestKind.Reclaim, 1);
+        var game = Game.I;
+        game.Fx.Dust(home);
+        game.Fx.Sparkles(home, 14, 170f);
+        game.Fx.Label(home + new Vector2(0f, 0.9f), $"{builtName} 완성!");
+        game.Sfx.Play(Sfx.Clip.Poof, 0.8f);
+        game.Sfx.Play(Sfx.Clip.Fanfare, 1.1f, 0.3f);
     }
 
     /// 작물을 심거나 바꿈. 다 자란 작물이 있으면 버리지 않고 먼저 수확합니다.
-    public void Plant(CropData crop)
+    /// pitch: 여러 칸에 이어 심을 때 소리가 점점 올라가도록
+    public bool Plant(CropData crop, float pitch = 0.75f)
     {
-        if (State == FieldState.Wild || crop == null || crop == Crop) return;
+        if (crop == null || crop == Crop) return false;
         if (Ready) Harvest();
         Crop = crop;
         State = FieldState.Growing;
         Restart();
         popTime = 0f;
         Game.I.Fx.Sparkles(transform.position, 4, 80f);
-        Game.I.Sfx.Play(Sfx.Clip.Harvest, Random.Range(0.7f, 0.8f));
+        Game.I.Sfx.Play(Sfx.Clip.Harvest, pitch);
         Game.I.State.Quest.Report(QuestKind.Plant, 1);
+        return true;
     }
 
     void Restart()
@@ -95,6 +118,7 @@ public class Field : MonoBehaviour
 
         // 밭 한 칸의 작물은 모두 같은 양에게 → "밥 1회"
         var sheep = game.Farm.HungriestSheep();
+        if (sheep == null) return;
         sheep.Reserve(crop.food);
         for (int i = 0; i < plants.Length; i++)
         {
@@ -119,6 +143,7 @@ public class Field : MonoBehaviour
         if (State == FieldState.Growing) grown += Time.deltaTime;
         if (Ready) readyTime += Time.deltaTime;
 
+        DrawBuilt();
         popTime += Time.deltaTime;
         float pop = popTime < 0.4f ? Mathf.Sin(popTime / 0.4f * Mathf.PI * 2f) * (1f - popTime / 0.4f) * 0.12f : 0f;
         transform.localScale = new Vector3(1f + pop, 1f - pop, 1f) * Farm.FieldScale;
@@ -168,23 +193,17 @@ public class Field : MonoBehaviour
     void DrawGlow()
     {
         float alpha = 0f;
-        bool choosing = State == FieldState.Wild && Game.I.Farm.Reclaiming;
-        if (Game.I.Seeds.Target == this || choosing) alpha = 0.5f + 0.25f * Mathf.Sin(Time.time * 6f);
+        if (Game.I.Crops.Target == this) alpha = 0.5f + 0.25f * Mathf.Sin(Time.time * 6f);
         else if (Ready) alpha = 0.35f + 0.25f * Mathf.Sin(readyTime * 5f);
         glow.color = new Color(1f, 1f, 1f, alpha);
     }
 
-    /// 개간할 수 있는 땅에는 +, 빈 밭에는 새싹 말풍선
+    /// 빈 밭에는 새싹 말풍선 (건설 중이거나 작물을 고르는 중에는 가리지 않도록 숨김)
     void DrawMarker()
     {
-        bool reclaim = State == FieldState.Wild && Game.I.Farm.Reclaiming;
-        bool empty = State == FieldState.Empty;
-        marker.enabled = empty;
-        markerIcon.enabled = empty || reclaim;
-        if (!markerIcon.enabled) return;
-        markerIcon.sprite = Art.Get(reclaim ? "icon_plus" : "sprout");
-        // 새싹 그림은 기준점이 아래쪽이라 높이를 맞춰 줌
-        markerIcon.transform.localPosition = new Vector3(0f, reclaim ? 0.45f : 0.36f, 0f);
+        bool show = State == FieldState.Empty && !Game.I.Placer.Active && !Game.I.Crops.IsOpen;
+        marker.enabled = markerIcon.enabled = show;
+        if (!show) return;
         marker.transform.localPosition = new Vector3(0f, -0.1f + Mathf.Abs(Mathf.Sin(Time.time * 3f)) * 0.15f, 0f);
     }
 }

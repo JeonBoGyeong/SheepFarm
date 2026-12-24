@@ -49,22 +49,22 @@ public class GameState
     }
 }
 
-public enum QuestKind { Reclaim, Plant, Harvest, Feed, Gold }
+public enum QuestKind { Build, Plant, Recruit, Harvest, Feed, Gold }
 
 /// 항상 1개의 목표만 보여 주는 가이드 퀘스트.
-/// 처음에는 개간 → 심기를 안내하고, 그 뒤로는 수확 → 급여 → 골드를 무한 반복합니다.
+/// 처음에는 경작지 설치 → 심기 → 양 데려오기를 안내하고, 그 뒤로는 수확 → 급여 → 골드를 무한 반복합니다.
 public class QuestTracker
 {
-    public QuestKind Kind { get; private set; } = QuestKind.Reclaim;
+    public QuestKind Kind { get; private set; } = QuestKind.Build;
     public int Loop { get; private set; }
     public bool Done => Progress >= Target;
 
     // 안내용 퀘스트는 순서보다 먼저 해 버려도 인정 (안 그러면 진행이 막힐 수 있음)
-    bool IsTutorial => Kind == QuestKind.Reclaim || Kind == QuestKind.Plant;
+    bool IsTutorial => Kind < QuestKind.Harvest;
     public int Progress => Math.Min(Target, IsTutorial ? totals[(int)Kind] : progress);
 
     readonly GameConfig config;
-    readonly int[] totals = new int[5];
+    readonly int[] totals = new int[6];
     int progress;
 
     public QuestTracker(GameConfig config) { this.config = config; }
@@ -77,6 +77,7 @@ public class QuestTracker
             int step = Math.Min(Loop + 1, 5);
             switch (Kind)
             {
+                case QuestKind.Build: return Math.Max(1, config.questBuild);
                 case QuestKind.Harvest: return Math.Max(1, config.questHarvest * step);
                 case QuestKind.Feed: return Math.Max(1, config.questFeed * step);
                 case QuestKind.Gold: return Math.Max(1, config.questGold * step);
@@ -91,8 +92,9 @@ public class QuestTracker
         {
             switch (Kind)
             {
-                case QuestKind.Reclaim: return "상점에서 땅 개간하기";
+                case QuestKind.Build: return $"경작지 {Target}칸 설치하기";
                 case QuestKind.Plant: return "빈 밭에 작물 심기";
+                case QuestKind.Recruit: return "뽑기에서 양 데려오기";
                 case QuestKind.Harvest: return $"작물 {Target}회 수확하기";
                 case QuestKind.Feed: return $"양에게 밥 {Target}회 주기";
                 default: return $"골드 {Target} 모으기";
@@ -106,8 +108,9 @@ public class QuestTracker
         {
             switch (Kind)
             {
-                case QuestKind.Reclaim: return "icon_shovel";
+                case QuestKind.Build: return "icon_build";
                 case QuestKind.Plant: return "sprout";
+                case QuestKind.Recruit: return "icon_gacha";
                 case QuestKind.Harvest: return "crop_strawberry";
                 case QuestKind.Feed: return "heart";
                 default: return "coin";

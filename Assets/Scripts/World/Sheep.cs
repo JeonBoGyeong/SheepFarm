@@ -16,6 +16,7 @@ public class Sheep : MonoBehaviour
     public float ExpectedFullness => Fullness + incoming;
     /// 양의 기본 재생 속도에 맞춘 시간. 동작 길이를 잴 때는 이것을 써야 동작이 중간에 잘리지 않음
     float MotionDelta => Time.deltaTime * rig.baseSpeed;
+    public Vector2 Position => spot;
     public Vector2 MouthPosition => (Vector2)transform.position + new Vector2(1.0f * facing, 1.05f);
 
     Farm farm;
@@ -23,7 +24,7 @@ public class Sheep : MonoBehaviour
     SpriteRenderer shadow, bubble, bubbleIcon;
     WorldBar bar;
 
-    Vector2 spot, goal;       // 목초지 안쪽 좌표
+    Vector2 spot, goal;       // 월드 좌표
     float waitTime;
     bool walking, running;
     float jumpTime;           // 0보다 크면 신나서 뛰는 중
@@ -39,7 +40,7 @@ public class Sheep : MonoBehaviour
     {
         this.farm = farm;
         spot = goal = startSpot;
-        facing = startSpot.x < 0f ? 1f : -1f;
+        facing = startSpot.x <= 0f ? 1f : -1f;
         waitTime = Random.Range(0.5f, 2f);
 
         shadow = Farm.NewSprite("Shadow", transform, "shadow", -2000);
@@ -106,11 +107,17 @@ public class Sheep : MonoBehaviour
 
     void Wander()
     {
+        // 가려던 자리에 밭이 생기면 목적지를 바꾸고, 서 있는 자리에 생기면 바로 뛰어서 비켜 줌
+        if (!farm.IsFree(IsoGrid.ToCell(goal)) && farm.NearestFree(spot, out var free)) goal = IsoGrid.ToWorld(free);
+        if (!farm.IsFree(IsoGrid.ToCell(spot)))
+        {
+            waitTime = 0f;
+            running = true;
+        }
         if (waitTime > 0f) { waitTime -= Time.deltaTime; return; }
 
         var to = goal - spot;
-        // 목초지 좌표는 가로가 세로의 2배이므로 걷는 속도를 맞춰 줌
-        float step = Game.I.Config.sheepSpeed * (running ? RunSpeed : 1f) * MotionDelta / new Vector2(to.normalized.x * 4.1f, to.normalized.y * 2.05f).magnitude;
+        float step = Game.I.Config.sheepSpeed * (running ? RunSpeed : 1f) * MotionDelta;
         if (to.magnitude < 0.01f || step >= to.magnitude)
         {
             spot = goal;
@@ -125,20 +132,25 @@ public class Sheep : MonoBehaviour
         if (Mathf.Abs(to.x) > 0.02f) facing = Mathf.Sign(to.x);
     }
 
-    /// 다른 양과 겹치지 않는 빈자리를 고름 (없으면 그나마 가장 먼 자리)
+    /// 지금 칸이나 바로 옆 빈칸 안에서 다음 자리를 고름.
+    /// 옆 칸까지만 가므로 도중에 밭을 밟지 않습니다. 다른 양과는 되도록 떨어진 곳으로.
     Vector2 PickGoal()
     {
+        var here = IsoGrid.ToCell(spot);
         var best = spot;
-        float bestDistance = -1f;
-        for (int tries = 0; tries < 12; tries++)
+        float bestScore = float.MinValue;
+        for (int tries = 0; tries < 16; tries++)
         {
-            var p = new Vector2(Random.Range(-0.62f, 0.62f), Random.Range(-0.6f, 0.4f));
-            if (Mathf.Abs(p.x) + Mathf.Abs(p.y) > 0.64f) continue;
-            float distance = 9f;
+            var cell = here;
+            if (Random.value < 0.85f) cell += IsoGrid.Neighbors[Random.Range(0, IsoGrid.Neighbors.Length)];
+            if (!farm.IsFree(cell)) continue;
+            var p = IsoGrid.ToWorld(cell + new Vector2(Random.Range(-0.35f, 0.35f), Random.Range(-0.35f, 0.35f)));
+            float score = Random.value;
             foreach (var other in farm.Flock)
-                if (other != this) distance = Mathf.Min(distance, Mathf.Min((other.goal - p).magnitude, (other.spot - p).magnitude));
-            if (distance > 0.7f) return p;
-            if (distance > bestDistance) { best = p; bestDistance = distance; }
+                if (other != this) score -= Mathf.Max(0f, 2f - Mathf.Min((other.goal - p).magnitude, (other.spot - p).magnitude)) * 3f;
+            // 화면 가운데에서 너무 멀리 가거나, 말풍선이 상단 바에 가려지지 않도록
+            score -= Mathf.Max(0f, Mathf.Abs(p.x) - 6.5f) * 2f + Mathf.Max(0f, Mathf.Abs(p.y + 1.2f) - 2.2f) * 2f;
+            if (score > bestScore) { best = p; bestScore = score; }
         }
         return best;
     }
@@ -174,7 +186,7 @@ public class Sheep : MonoBehaviour
 
     void Draw()
     {
-        transform.localPosition = farm.PasturePoint(spot);
+        transform.localPosition = spot;
         int order = Farm.OrderFor(transform.position.y);
         rig.SortingOrder = order;
 

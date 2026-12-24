@@ -15,15 +15,31 @@ public class GameConfig : ScriptableObject
         new CropData("소다베리", "crop_soda", 30f, 180f, 4),
     };
 
+    [Header("건설 목록 (건설창에 이 순서대로 나옵니다)")]
+    public BuildData[] buildings =
+    {
+        new BuildData("경작지", "field_soil", BuildCategory.Plot, 50, true),
+        new BuildData("헛간", "barn", BuildCategory.Structure, 500, false),
+        new BuildData("가판대", "stall", BuildCategory.Structure, 300, false),
+    };
+
     [Header("밭")]
     [Tooltip("켜면 수확한 뒤 같은 작물이 자동으로 다시 심어집니다. 끄면 매번 빈 밭이 되어 직접 심어야 합니다")]
     public bool autoReplant = true;
-    [Tooltip("땅 개간 가격. 첫 번째 칸부터 순서대로 (밭은 최대 9칸)")]
-    public int[] landPrices = { 50, 100, 150, 250, 400, 600, 850, 1150, 1500 };
-    [Tooltip("처음 시작할 때 가진 골드. 첫 번째 땅 가격보다 크거나 같아야 합니다")]
-    public int startGold = 100;
+    [Tooltip("처음 시작할 때 가진 골드 (지금은 테스트용으로 넉넉하게)")]
+    public int startGold = 10000;
 
     [Header("양")]
+    [Tooltip("뽑기에서 나오는 양의 종류. 첫 번째 양은 처음부터 목장에 있습니다")]
+    public SheepKind[] sheepKinds =
+    {
+        new SheepKind("우유 양", "sheep_icon", Color.white),
+        new SheepKind("초코 양", "sheep_icon_choco", new Color(0.72f, 0.54f, 0.45f)),
+    };
+    [Tooltip("목장에서 키울 수 있는 최대 마릿수")]
+    public int maxSheep = 5;
+    [Tooltip("양 뽑기 1회 가격")]
+    public int gachaPrice = 500;
     [Tooltip("양이 걸어 다니는 속도")]
     public float sheepSpeed = 0.9f;
     [Tooltip("먹은 직후 몸이 부푸는 배율")]
@@ -42,6 +58,8 @@ public class GameConfig : ScriptableObject
     public int expPerLevel = 20;
 
     [Header("가이드 퀘스트 (한 바퀴 돌 때마다 목표가 조금씩 늘어남)")]
+    [Tooltip("첫 퀘스트에서 설치할 경작지 수")]
+    public int questBuild = 3;
     public int questHarvest = 3;
     public int questFeed = 2;
     public int questGold = 100;
@@ -61,6 +79,53 @@ public class GameConfig : ScriptableObject
     public float balloonCrossSeconds = 10f;
     [Tooltip("열기구를 터치했을 때 받는 골드")]
     public int balloonGold = 50;
+}
+
+public enum BuildCategory { Plot, Structure }
+
+[Serializable]
+public class BuildData
+{
+    [Tooltip("화면에 보이는 이름")]
+    public string name;
+    [Tooltip("Assets/Resources/Art 폴더의 그림 파일 이름")]
+    public string sprite;
+    [Tooltip("Plot: 경작지 탭 / Structure: 구조물 탭")]
+    public BuildCategory category;
+    public int price;
+    [Tooltip("끄면 '준비 중'으로 표시되고 지을 수 없습니다 (구조물 설치는 아직 만들지 않음)")]
+    public bool available;
+
+    public BuildData() { }
+
+    public BuildData(string name, string sprite, BuildCategory category, int price, bool available)
+    {
+        this.name = name;
+        this.sprite = sprite;
+        this.category = category;
+        this.price = price;
+        this.available = available;
+    }
+}
+
+[Serializable]
+public class SheepKind
+{
+    [Tooltip("화면에 보이는 이름")]
+    public string name;
+    [Tooltip("뽑기 화면에 보이는 그림 파일 이름")]
+    public string icon;
+    [Tooltip("목장에 있는 양의 털 색")]
+    public Color woolColor = Color.white;
+
+    public SheepKind() { }
+
+    public SheepKind(string name, string icon, Color woolColor)
+    {
+        this.name = name;
+        this.icon = icon;
+        this.woolColor = woolColor;
+    }
 }
 
 [Serializable]

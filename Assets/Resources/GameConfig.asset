@@ -33,15 +33,40 @@ MonoBehaviour:
     growSeconds: 30
     food: 180
     unlockLevel: 4
+  buildings:
+  - name: "\uACBD\uC791\uC9C0"
+    sprite: field_soil
+    category: 0
+    price: 50
+    available: 1
+  - name: "\uD5DB\uAC04"
+    sprite: barn
+    category: 1
+    price: 500
+    available: 0
+  - name: "\uAC00\uD310\uB300"
+    sprite: stall
+    category: 1
+    price: 300
+    available: 0
   autoReplant: 1
-  landPrices: 320000006400000096000000fa0000009001000058020000520300007e040000dc050000
-  startGold: 100
+  startGold: 10000
+  sheepKinds:
+  - name: "\uC6B0\uC720 \uC591"
+    icon: sheep_icon
+    woolColor: {r: 1, g: 1, b: 1, a: 1}
+  - name: "\uCD08\uCF54 \uC591"
+    icon: sheep_icon_choco
+    woolColor: {r: 0.72, g: 0.54, b: 0.45, a: 1}
+  maxSheep: 5
+  gachaPrice: 500
   sheepSpeed: 0.9
   eatPuffScale: 1.2
   puffsPerShake: 6
   goldPerPuff: 5
   expPerHarvest: 2
   expPerLevel: 20
+  questBuild: 3
   questHarvest: 3
   questFeed: 2
   questGold: 100

@@ -14,6 +14,7 @@ public class SheepMotionViewer : MonoBehaviour
         (SheepMotion.Idle, "가만히"), (SheepMotion.Walk, "걷기"), (SheepMotion.Run, "달리기"),
         (SheepMotion.Jump, "펄쩍펄쩍"), (SheepMotion.Shake, "털기 + 뿅"), (SheepMotion.Eat, "풀 먹기"),
     };
+    static readonly Color ChocoWool = new Color(0.72f, 0.54f, 0.45f);
     static readonly Color On = new Color(1f, 0.86f, 0.55f);
     const float ShakeLength = 1.6f, ShakePause = 0.7f;
 
@@ -84,7 +85,7 @@ public class SheepMotionViewer : MonoBehaviour
         var color = Ui.TextButton("털 색 바꾸기", screen.Frame, Color.white, 36, () =>
         {
             choco = !choco;
-            rig.SetWoolColor(choco ? Farm.ChocoWool : Color.white);
+            rig.SetWoolColor(choco ? ChocoWool : Color.white);
         }, out _);
         Ui.Place(color.rectTransform, Vector2.one, Vector2.one, new Vector2(-30f, -30f), new Vector2(280f, 90f));
     }

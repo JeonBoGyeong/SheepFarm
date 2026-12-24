@@ -2,13 +2,14 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// 마우스/손가락 입력.
-/// - 밭에서 시작한 드래그: 수확 (씨앗 선택창이 열려 있으면 심기)
-/// - 씨앗 카드에서 시작한 드래그: 훑은 밭에 심기
+/// - 건설 중: 미리보기를 끌거나 다른 칸을 눌러 옮기기
+/// - 작물 버튼에서 시작: 톡 누르면 한 칸, 끌면 훑은 밭마다 심기
+/// - 밭에서 시작한 드래그: 훑어서 수확
 /// - 빈 땅에서 시작한 드래그: 카메라 이동
-/// - 짧게 터치: 황무지 → 상점, 빈 밭 → 씨앗 선택, 자라는 밭 → 정보창
+/// - 짧게 터치: 빈 밭 → 작물 고르기, 자라는 밭 → 정보창
 public class PointerController : MonoBehaviour
 {
-    enum Drag { None, Harvest, Paint, Seed, Pan }
+    enum Drag { None, Harvest, Seed, Place, Pan }
 
     Drag drag;
     Vector2 startPixel, lastPixel;
@@ -35,20 +36,22 @@ public class PointerController : MonoBehaviour
         moved = acted = false;
         drag = Drag.None;
 
-        if (!game.Shop.IsOpen && game.Seeds.IsOpen && (seed = game.Seeds.CropAt(pixel)) != null)
+        if (Window.Current == null && (seed = game.Crops.CropAt(pixel)) != null)
         {
-            drag = Drag.Seed;
+            if (game.Crops.CheckUnlocked(seed)) drag = Drag.Seed;
             return;
         }
         if (game.UiBlocks(pixel)) return;
 
         game.Info.Close();
         var world = game.Screen.ScreenToWorld(pixel);
+        if (game.Placer.Active)
+        {
+            drag = game.Placer.Grabs(world) ? Drag.Place : Drag.Pan;
+            return;
+        }
         if (game.Farm.Balloon.TryTap(world)) return;
-
-        if (game.Farm.Reclaiming) drag = Drag.Pan;
-        else if (game.Seeds.IsOpen) drag = game.Farm.FieldAt(world) != null ? Drag.Paint : Drag.Pan;
-        else drag = NearOwnedField(world) ? Drag.Harvest : Drag.Pan;
+        drag = NearField(world) ? Drag.Harvest : Drag.Pan;
     }
 
     void Move(Vector2 pixel)
@@ -66,23 +69,16 @@ public class PointerController : MonoBehaviour
             case Drag.Harvest:
                 Sweep(a, b, field => { if (field.Ready) { field.Harvest(); acted = true; } });
                 break;
-            case Drag.Paint:
-                if (game.Seeds.Selected != null) Sweep(a, b, field => PaintWith(field, game.Seeds.Selected));
+            case Drag.Place:
+                if (moved) game.Placer.MoveTo(b);
                 break;
             case Drag.Seed:
                 if (!moved) break;
-                game.Seeds.ShowGhost(seed, b);
-                if (!game.UiBlocks(pixel)) Sweep(a, b, field => PaintWith(field, seed));
+                game.Crops.Drag(seed, b);
+                if (!game.UiBlocks(pixel)) Sweep(a, b, field => { if (game.Crops.Paint(field, seed)) acted = true; });
                 break;
         }
         lastPixel = pixel;
-    }
-
-    void PaintWith(Field field, CropData crop)
-    {
-        var before = field.Crop;
-        Game.I.Seeds.Paint(field, crop);
-        if (field.Crop != before) acted = true;
     }
 
     void End()
@@ -92,38 +88,27 @@ public class PointerController : MonoBehaviour
         drag = Drag.None;
         if (ended == Drag.None) return;
 
-        if (ended == Drag.Seed || ended == Drag.Paint)
+        if (ended == Drag.Seed)
         {
-            game.Seeds.ShowGhost(null, Vector2.zero);
-            if (acted) { game.Seeds.FinishPlanting(); return; }
+            if (moved) game.Crops.Drop(acted);
+            else game.Crops.PlantTarget(seed);
+            return;
         }
-        if (moved || acted || ended == Drag.Seed) return;
-        Tap(game.Screen.ScreenToWorld(startPixel));
+        if (!moved && !acted) Tap(game.Screen.ScreenToWorld(startPixel));
     }
 
     void Tap(Vector2 world)
     {
         var game = Game.I;
+        if (game.Placer.Active) { game.Placer.MoveTo(world); return; }
+
         var field = game.Farm.FieldAt(world);
-
-        if (game.Farm.Reclaiming)
+        if (field == null) game.Crops.Close();
+        else if (field.State == FieldState.Empty) game.Crops.OpenPlant(field);
+        else
         {
-            if (field != null && field.State == FieldState.Wild) game.Farm.ReclaimField(field);
-            return;
-        }
-        if (field == null) { game.Seeds.Close(); return; }
-
-        switch (field.State)
-        {
-            case FieldState.Wild: game.Shop.Open(); break;
-            case FieldState.Empty:
-                if (game.Seeds.IsOpen) game.Seeds.Retarget(field);
-                else game.Seeds.OpenPlant(field);
-                break;
-            default:
-                game.Seeds.Close();
-                game.Info.Show(field);
-                break;
+            game.Crops.Close();
+            game.Info.Show(field);
         }
     }
 
@@ -139,10 +124,10 @@ public class PointerController : MonoBehaviour
     }
 
     /// 밭 살짝 바깥에서 시작한 스와이프도 수확으로 인정
-    static bool NearOwnedField(Vector2 world)
+    static bool NearField(Vector2 world)
     {
         foreach (var field in Game.I.Farm.Fields)
-            if (field.State != FieldState.Wild && field.Contains(world, 1.5f)) return true;
-        return Game.I.Farm.FieldAt(world) != null;
+            if (field.Contains(world, 1.5f)) return true;
+        return false;
     }
 }
