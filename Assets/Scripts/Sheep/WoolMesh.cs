@@ -34,6 +34,9 @@ public class WoolMesh : MonoBehaviour
     [Tooltip("위쪽 털과 아래쪽 털이 반대로 쏠리는 정도 (몸 털기)")]
     public float sway;
 
+    // SheepRig가 정해 주는 양 전체의 배율
+    [System.NonSerialized] public float floatScale = 1f, bounceScale = 1f;
+
     Mesh mesh;
     Vector3[] rest, vertices;
     float[] edge, angle, height; // 정점별: 가장자리일수록 1 / 중심에서 본 각도 / 아래 -1 ~ 위 1
@@ -147,14 +150,14 @@ public class WoolMesh : MonoBehaviour
             velocity += ((target - follower) * stiffness - velocity * damping) * h;
             follower += velocity * h;
         }
-        var lag = transform.InverseTransformVector(follower - target) * (0.5f * bounce);
+        var lag = transform.InverseTransformVector(follower - target) * (0.5f * bounce * bounceScale);
         return Vector3.ClampMagnitude(lag, size * 0.16f);
     }
 
     void Deform(Vector3 lag)
     {
         if (mesh == null) return;
-        float amount = floatAmount * ripple;
+        float amount = floatAmount * floatScale * ripple;
         // SpriteRenderer와 달리 메시의 색은 Unity가 색 공간을 맞춰 주지 않으므로 직접 변환
         var tint = QualitySettings.activeColorSpace == ColorSpace.Linear ? color.linear : color;
         for (int i = 0; i < rest.Length; i++)
